@@ -2,10 +2,10 @@
 /// tablature canvas:
 /// - Repaints directly from [LessonStudioViewModel.playheadSec] with zero
 ///   widget-tree rebuild overhead
-/// - Renders independent overlapping per-string [PolyNote] sustain tails
-///   (`5━━━━━━━━━`, `7━━━━`) crossing a fixed golden vertical playhead (`▼`)
-/// - Highlights active ringing notes in warm amber badges while dimming past
-///   notes and keeping upcoming notes crisp
+/// - Clean, crisp fret badges without trailing sustain lines crossing a fixed
+///   golden vertical playhead (`▼`)
+/// - Highlights notes sharply as they cross the playhead while dimming past
+///   notes and keeping upcoming notes legible
 /// - Supports direct click-to-seek and smooth horizontal drag scrubbing
 library;
 
@@ -23,7 +23,7 @@ class SyncedTabViewer extends StatelessWidget {
 
   final LessonStudioViewModel viewModel;
 
-  static const double _pxPerSec = 176.0;
+  static const double _pxPerSec = 196.0;
   static const double _leftGutterW = 36.0;
   static const List<String> _ebStrings = ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
@@ -183,32 +183,8 @@ class _PolyTimelineTabPainter extends CustomPainter {
       );
     }
 
-    // 4. Polyphonic Notes Pass A: Overlapping Horizontal Sustain Duration Tails
+    // 4. Polyphonic Note Fret Badges (clean staff with zero trailing lines)
     final noteStartIdx = _lowerBound(minVisibleSec);
-    for (var i = noteStartIdx; i < polyNotes.length; i++) {
-      final n = polyNotes[i];
-      if (n.startSec > maxVisibleSec) break;
-      if (n.endSec < minVisibleSec) continue;
-
-      final x = timeToX(n.startSec);
-      final tailEndX = timeToX(n.endSec) - 4;
-      final y = staffTop + (n.stringNumber - 1) * stringSpacing;
-      final isRinging = n.startSec <= pos && pos < n.endSec;
-
-      if (tailEndX > x + 9) {
-        canvas.drawLine(
-          Offset(x + 8, y),
-          Offset(tailEndX, y),
-          Paint()
-            ..color = isRinging
-                ? StudioColors.amberGold.withValues(alpha: 0.85)
-                : const Color(0xFF4B5260).withValues(alpha: 0.50)
-            ..strokeWidth = isRinging ? 1.8 : 1.1,
-        );
-      }
-    }
-
-    // 5. Polyphonic Notes Pass B: Note Fret Badges with anti-collision guard
     final lastRightXByString = List<double>.filled(7, -1e9);
     for (var i = noteStartIdx; i < polyNotes.length; i++) {
       final n = polyNotes[i];
@@ -219,8 +195,9 @@ class _PolyTimelineTabPainter extends CustomPainter {
       if (rawX < leftGutterW - 18 || rawX > size.width + 18) continue;
 
       final y = staffTop + (n.stringNumber - 1) * stringSpacing;
-      final isRinging = n.startSec <= pos && pos < n.endSec;
-      final isPast = n.endSec <= pos;
+      final hitWindow = math.min(n.durationSec, 0.22);
+      final isHit = pos >= n.startSec - 0.025 && pos < n.startSec + hitWindow;
+      final isPast = pos >= n.startSec + hitWindow;
       final token = n.tabToken;
       final pillW = math.max(17.0, token.length * 7.0 + 7.0);
       final minX = lastRightXByString[n.stringNumber] + pillW / 2 + 3.0;
@@ -232,7 +209,7 @@ class _PolyTimelineTabPainter extends CustomPainter {
         const Radius.circular(3.5),
       );
 
-      if (isRinging) {
+      if (isHit) {
         final isThumb = n.finger.index == 1;
         canvas.drawRRect(
           rect,

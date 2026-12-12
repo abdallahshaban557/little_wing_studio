@@ -160,17 +160,20 @@ class _PolyFretboardPainter extends CustomPainter {
     final prevEndedByString = <int, PolyNote>{};
     final upcomingNotes = <PolyNote>[];
 
-    final scanStart = _lowerBound(t - 2.2);
+    final scanStart = _lowerBound(t - 1.2);
     for (var i = scanStart; i < polyNotes.length; i++) {
       final n = polyNotes[i];
-      if (n.startSec > t + 0.42) break;
-      if (n.startSec <= t && t < n.endSec) {
+      if (n.startSec > t + 0.32) break;
+      final isThumb = n.finger == FretFinger.thumb;
+      final displayEnd =
+          n.startSec + math.min(n.durationSec, isThumb ? 0.65 : 0.36);
+      if (n.startSec - 0.02 <= t && t < displayEnd) {
         activeByString[n.stringNumber] = n;
-      } else if (n.endSec <= t && t - n.endSec <= 0.35) {
+      } else if (displayEnd <= t && t - displayEnd <= 0.25) {
         prevEndedByString[n.stringNumber] = n;
       } else if (showUpcomingGhost &&
           n.startSec > t &&
-          n.startSec <= t + 0.40) {
+          n.startSec <= t + 0.30) {
         upcomingNotes.add(n);
       }
     }
@@ -316,7 +319,7 @@ class _PolyFretboardPainter extends CustomPainter {
       if (activePositions.contains(key) || drawnGhost.contains(key)) continue;
       drawnGhost.add(key);
 
-      final leadFrac = (1.0 - (n.startSec - t) / 0.40).clamp(0.0, 1.0);
+      final leadFrac = (1.0 - (n.startSec - t) / 0.30).clamp(0.0, 1.0);
       final alpha = 0.22 + leadFrac * 0.56;
       final cx = _fretCenterX(neckRect, openZoneW, fretW, clampedFret);
       final cy = neckRect.top + (n.stringNumber - 1) * stringSpacing;

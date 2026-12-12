@@ -73,9 +73,12 @@ class LessonStudioViewModel extends ChangeNotifier {
   DateTime? _lastTickAt;
   String? _lastAuditionedEventId;
 
-  // 60fps Monotonic Phase-Locked Loop (PLL) state for jitter-free YouTube &
-  // HTML5 audio sync (eliminates backward jumps from ~200ms YT getCurrentTime).
+  // 60fps Edge-Triggered Monotonic Phase-Locked Loop (PLL) state for jitter-free
+  // YouTube & HTML5 audio sync: advances cleanly at wall-clock dt between
+  // YouTube's ~250ms postMessage updates so stale samples never drag the
+  // playhead backwards!
   double? _pllMediaTime;
+  double? _lastRawMediaTime;
   DateTime? _pllLastTickAt;
   DateTime? _suppressExternalOverrideUntil;
 
@@ -366,6 +369,7 @@ class LessonStudioViewModel extends ChangeNotifier {
     if (!_state.isPlaying) return;
     _lastTickAt = null;
     _pllMediaTime = null;
+    _lastRawMediaTime = null;
     _pllLastTickAt = null;
     _state = _state.copyWith(isPlaying: false);
 
@@ -397,6 +401,7 @@ class LessonStudioViewModel extends ChangeNotifier {
     if (isUsingExternalVideo) {
       final mediaTarget = _mediaTimeForSongTime(clamped);
       _pllMediaTime = mediaTarget;
+      _lastRawMediaTime = null;
       _pllLastTickAt = DateTime.now();
       _suppressExternalOverrideUntil = DateTime.now().add(
         const Duration(milliseconds: 500),
@@ -603,6 +608,7 @@ class LessonStudioViewModel extends ChangeNotifier {
   void selectSource(PerformanceSource source) {
     pause();
     _pllMediaTime = null;
+    _lastRawMediaTime = null;
     _pllLastTickAt = null;
     _state = _state.copyWith(
       activeSource: source,
@@ -774,10 +780,11 @@ class LessonStudioViewModel extends ChangeNotifier {
 
     if (rawTime == null || rawTime < 0) return;
 
-    // Smooth monotonic 60fps Phase-Locked Loop (PLL):
-    // Advances continuously at dt * playbackRate and gently corrects phase
-    // error against rawTime so YouTube's ~200ms stepped getCurrentTime()
-    // never causes backward playhead jitter or skipped note transitions.
+    // Smooth Edge-Triggered Monotonic 60fps Phase-Locked Loop (PLL):
+    // YouTube's IFrame API only updates getCurrentTime() roughly every 200-250ms.
+    // Free-running at wall-clock dt * playbackRate between fresh samples and
+    // correcting phase ONLY when rawTime actually changes eliminates the
+    // ~120ms stale-sample lag while keeping zero jitter.
     double smoothMediaTime;
     if (mediaState == ExternalMediaState.playing) {
       final dt = _pllLastTickAt == null
@@ -788,25 +795,38 @@ class LessonStudioViewModel extends ChangeNotifier {
             );
       _pllLastTickAt = now;
 
+      final sampleChanged =
+          _lastRawMediaTime == null ||
+          (rawTime - _lastRawMediaTime!).abs() > 0.0005;
+      if (sampleChanged) {
+        _lastRawMediaTime = rawTime;
+      }
+
       if (_pllMediaTime == null) {
         _pllMediaTime = rawTime;
       } else {
         final predicted = _pllMediaTime! + dt * _state.playbackRate;
-        final err = rawTime - predicted;
-        if (err.abs() > 0.35) {
-          // Real user seek inside the YouTube iframe or loop wraparound
-          _pllMediaTime = rawTime;
+        if (sampleChanged) {
+          final err = rawTime - predicted;
+          if (err.abs() > 0.28) {
+            // Real user seek inside the YouTube iframe or loop wraparound
+            _pllMediaTime = rawTime;
+          } else {
+            // Crisp phase lock on fresh sample (never moves backwards while playing)
+            final corrected = predicted + err * 0.38;
+            _pllMediaTime = corrected >= _pllMediaTime!
+                ? corrected
+                : _pllMediaTime!;
+          }
         } else {
-          // Gentle proportional phase lock (never moves backwards while playing)
-          final corrected = predicted + err * 0.14;
-          _pllMediaTime = corrected >= _pllMediaTime!
-              ? corrected
-              : _pllMediaTime!;
+          // Stale YouTube sample: free-run cleanly at exact playbackRate
+          _pllMediaTime = predicted;
         }
       }
       smoothMediaTime = _pllMediaTime!;
     } else {
       _pllMediaTime = rawTime;
+      _lastRawMediaTime = rawTime;
       _pllLastTickAt = now;
       smoothMediaTime = rawTime;
     }

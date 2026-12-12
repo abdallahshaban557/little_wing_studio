@@ -164,12 +164,12 @@ void main() {
             overlapCount++;
           }
         }
-        // Guarantee clean tab spacing (>= 115ms) on any single string.
+        // Guarantee clean tab spacing (>= 65ms, supporting real 70-80ms Hendrix trills).
         final prevSameStr = lastStartByString[curr.stringNumber];
         if (prevSameStr != null) {
           expect(
             curr.startSec - prevSameStr,
-            greaterThanOrEqualTo(0.115),
+            greaterThanOrEqualTo(0.065),
             reason:
                 'Colliding notes on string ${curr.stringNumber} at ${curr.startSec}s',
           );
@@ -203,6 +203,44 @@ void main() {
           .toList();
       expect(bar8F.any((n) => n.stringNumber == 6 && n.fret == 1), isTrue);
       expect(bar8F.any((n) => n.stringNumber == 2 && n.fret == 6), isFalse);
+
+      // Regression guards for exact 10ms acoustic peak lock on iconic live ornaments
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 2 &&
+              n.fret == 5 &&
+              (n.startSec - 3.29).abs() < 0.03,
+        ),
+        isTrue,
+      );
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 2 &&
+              n.fret == 10 &&
+              (n.startSec - 11.96).abs() < 0.03,
+        ),
+        isTrue,
+      );
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 2 &&
+              n.fret == 6 &&
+              (n.startSec - 20.47).abs() < 0.03,
+        ),
+        isTrue,
+      );
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 1 &&
+              n.fret == 5 &&
+              (n.startSec - 24.55).abs() < 0.03,
+        ),
+        isTrue,
+      );
     });
 
     test(

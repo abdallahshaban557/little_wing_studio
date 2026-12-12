@@ -1,9 +1,9 @@
 /// Curated musical data repository for Jimi Hendrix's live "Little Wing"
 /// (Royal Albert Hall, London, February 24, 1969, 3:15 / 194.98s).
 ///
-/// Uses 796 real audio-onset-locked single-note & dyad events extracted via
-/// DSP spectral-flux onset detection and Goertzel pitch/cents tracking directly
-/// from the Royal Albert Hall 1969 master recording.
+/// Uses 420 canonical polyphonic Hendrix lead-guitar notes locked to real
+/// acoustic transients from the Royal Albert Hall 1969 master recording via
+/// exact 10ms Intro peak alignment and pitch-aware Viterbi forced alignment.
 library;
 
 import '../../domain/models/audio_warp_map.dart';
@@ -57,7 +57,7 @@ class LittleWingRepository {
         youtubeVideoId: 'uUpAnmWJa2M',
         defaultSyncOffsetSec: 0.0,
         warpMap: _rah1969WarpMap,
-        description: 'Official Royal Albert Hall (Feb 24, 1969) live concert video synced via 60fps vsync PLL to 416 canonical polyphonic Hendrix lead-guitar notes. Use ±25ms or PIN to fine-tune.',
+        description: 'Official Royal Albert Hall (Feb 24, 1969) live concert video synced via edge-triggered 60fps vsync PLL to 420 Viterbi audio-aligned Hendrix lead-guitar notes. Use ±25ms or PIN to fine-tune.',
       ),
       PerformanceSource(
         id: 'rah_1969_master_audio',
@@ -67,7 +67,7 @@ class LittleWingRepository {
         directAudioUrl: rah1969MasterAudioUrl,
         defaultSyncOffsetSec: 0.0,
         warpMap: _rah1969WarpMap,
-        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master audio synced at 0ms to all 416 canonical polyphonic Hendrix lead-guitar notes.',
+        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master audio synced at 0ms to all 420 Viterbi audio-aligned Hendrix lead-guitar notes.',
       ),
       PerformanceSource(
         id: 'rah_1969_alt_yt',
