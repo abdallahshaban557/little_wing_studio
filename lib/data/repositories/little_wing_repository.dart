@@ -55,7 +55,7 @@ class LittleWingRepository {
         youtubeVideoId: 'uUpAnmWJa2M',
         defaultSyncOffsetSec: 0.0,
         warpMap: _rah1969WarpMap,
-        description: 'Official Royal Albert Hall (Feb 24, 1969) live concert video synced to all 744 onset-locked notes. Use ±50ms or PIN ANCHOR to fine-tune if needed.',
+        description: 'Official Royal Albert Hall (Feb 24, 1969) live concert video synced via 60fps PLL clock to all 547 HPSS lead-guitar-isolated events. Use ±25ms or PIN to fine-tune.',
       ),
       PerformanceSource(
         id: 'rah_1969_master_audio',
@@ -65,7 +65,7 @@ class LittleWingRepository {
         directAudioUrl: rah1969MasterAudioUrl,
         defaultSyncOffsetSec: 0.0,
         warpMap: _rah1969WarpMap,
-        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master audio that all 744 note onsets were extracted from (0ms HTML5 audio lock).',
+        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master audio that all 547 HPSS lead-guitar events were isolated from (0ms HTML5 audio lock).',
       ),
       PerformanceSource(
         id: 'rah_1969_alt_yt',

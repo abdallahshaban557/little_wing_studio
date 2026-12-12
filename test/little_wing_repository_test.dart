@@ -13,7 +13,7 @@ void main() {
       final events = repo.getTabEvents();
 
       expect(sections.length, 7);
-      expect(events.length, greaterThanOrEqualTo(700));
+      expect(events.length, greaterThanOrEqualTo(480));
       expect(events.first.startSec, closeTo(0.0, 0.001));
       expect(
         events.last.endSec,
@@ -42,6 +42,21 @@ void main() {
 
         for (final n in ev.notes) {
           seenTechniques.add(n.technique);
+          // Verify lead-guitar-only isolation during full-band sections (no bass/kick strings).
+          if (ev.sectionId.startsWith('solo')) {
+            expect(
+              n.stringNumber,
+              lessThanOrEqualTo(3),
+              reason: 'Solo lead note should stay on strings 1-3 in ${ev.id}',
+            );
+          } else if (ev.sectionId.startsWith('verse')) {
+            expect(
+              n.stringNumber,
+              lessThanOrEqualTo(4),
+              reason:
+                  'Verse lead guitar should exclude bass strings 5-6 in ${ev.id}',
+            );
+          }
         }
 
         if (i > 0) {
@@ -67,7 +82,7 @@ void main() {
         final sectionEvents = events
             .where((e) => e.sectionId == section.id)
             .toList();
-        expect(sectionEvents.length, greaterThanOrEqualTo(40));
+        expect(sectionEvents.length, greaterThanOrEqualTo(30));
         expect(
           sectionEvents.first.startSec,
           closeTo(section.startSec, 0.5),

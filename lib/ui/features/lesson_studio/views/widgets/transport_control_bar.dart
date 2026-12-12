@@ -147,13 +147,13 @@ class TransportControlBar extends StatelessWidget {
                 ),
               ),
 
-              // Sync quick nudge & pin anchor (shown when using video/audio)
+              // Sync micro-nudge & live PIN anchor (when using video/audio)
               if (viewModel.isUsingExternalVideo) ...[
                 _MiniPill(
-                  label: '-50ms',
+                  label: '-25ms',
                   active: false,
                   onTap: () =>
-                      viewModel.setSyncOffset(state.syncOffsetSec - 0.05),
+                      viewModel.setSyncOffset(state.syncOffsetSec - 0.025),
                 ),
                 _MiniPill(
                   label: offsetMs == 0
@@ -163,10 +163,18 @@ class TransportControlBar extends StatelessWidget {
                   onTap: () => viewModel.setSyncOffset(0.0),
                 ),
                 _MiniPill(
-                  label: '+50ms',
+                  label: '+25ms',
                   active: false,
                   onTap: () =>
-                      viewModel.setSyncOffset(state.syncOffsetSec + 0.05),
+                      viewModel.setSyncOffset(state.syncOffsetSec + 0.025),
+                ),
+                _MiniPill(
+                  label: state.userAnchorCount > 0
+                      ? 'PIN (${state.userAnchorCount})'
+                      : 'PIN',
+                  active: state.userAnchorCount > 0,
+                  accent: StudioColors.thumbMint,
+                  onTap: viewModel.pinWarpAnchorAtVideoHead,
                 ),
               ],
 

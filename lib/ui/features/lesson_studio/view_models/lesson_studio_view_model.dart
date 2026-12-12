@@ -63,9 +63,10 @@ class LessonStudioViewModel extends ChangeNotifier {
   DateTime? _lastTickAt;
   String? _lastAuditionedEventId;
 
-  // Sub-tick interpolation anchor for YouTube's ~150-250ms getCurrentTime().
-  double? _lastRawMediaTime;
-  DateTime? _lastRawMediaAnchorAt;
+  // 60fps Monotonic Phase-Locked Loop (PLL) state for jitter-free YouTube &
+  // HTML5 audio sync (eliminates backward jumps from ~200ms YT getCurrentTime).
+  double? _pllMediaTime;
+  DateTime? _pllLastTickAt;
   DateTime? _suppressExternalOverrideUntil;
 
   // Momentarily highlighted note from inspector/fretboard clicks.
@@ -338,8 +339,8 @@ class LessonStudioViewModel extends ChangeNotifier {
   void pause() {
     if (!_state.isPlaying) return;
     _lastTickAt = null;
-    _lastRawMediaTime = null;
-    _lastRawMediaAnchorAt = null;
+    _pllMediaTime = null;
+    _pllLastTickAt = null;
     _state = _state.copyWith(isPlaying: false);
 
     if (isUsingExternalVideo) {
@@ -367,8 +368,8 @@ class LessonStudioViewModel extends ChangeNotifier {
 
     if (isUsingExternalVideo) {
       final mediaTarget = _mediaTimeForSongTime(clamped);
-      _lastRawMediaTime = mediaTarget;
-      _lastRawMediaAnchorAt = DateTime.now();
+      _pllMediaTime = mediaTarget;
+      _pllLastTickAt = DateTime.now();
       _suppressExternalOverrideUntil = DateTime.now().add(
         const Duration(milliseconds: 500),
       );
@@ -573,8 +574,8 @@ class LessonStudioViewModel extends ChangeNotifier {
 
   void selectSource(PerformanceSource source) {
     pause();
-    _lastRawMediaTime = null;
-    _lastRawMediaAnchorAt = null;
+    _pllMediaTime = null;
+    _pllLastTickAt = null;
     _state = _state.copyWith(
       activeSource: source,
       warpMap: source.warpMap,
@@ -652,7 +653,7 @@ class LessonStudioViewModel extends ChangeNotifier {
   void _startClock() {
     if (_clockTimer != null && _clockTimer!.isActive) return;
     _clockTimer = Timer.periodic(
-      const Duration(milliseconds: 22),
+      const Duration(milliseconds: 16),
       (_) => _onClockTick(),
     );
   }
@@ -733,22 +734,41 @@ class LessonStudioViewModel extends ChangeNotifier {
 
     if (rawTime == null || rawTime < 0) return;
 
-    double smoothMediaTime = rawTime;
+    // Smooth monotonic 60fps Phase-Locked Loop (PLL):
+    // Advances continuously at dt * playbackRate and gently corrects phase
+    // error against rawTime so YouTube's ~200ms stepped getCurrentTime()
+    // never causes backward playhead jitter or skipped note transitions.
+    double smoothMediaTime;
     if (mediaState == ExternalMediaState.playing) {
-      if (_lastRawMediaTime == null ||
-          (rawTime - _lastRawMediaTime!).abs() > 0.004) {
-        _lastRawMediaTime = rawTime;
-        _lastRawMediaAnchorAt = now;
-        smoothMediaTime = rawTime;
-      } else if (_lastRawMediaAnchorAt != null) {
-        final sinceAnchor =
-            now.difference(_lastRawMediaAnchorAt!).inMicroseconds / 1e6;
-        smoothMediaTime =
-            rawTime + (sinceAnchor * _state.playbackRate).clamp(0.0, 0.22);
+      final dt = _pllLastTickAt == null
+          ? 0.016
+          : (now.difference(_pllLastTickAt!).inMicroseconds / 1e6).clamp(
+              0.0,
+              0.12,
+            );
+      _pllLastTickAt = now;
+
+      if (_pllMediaTime == null) {
+        _pllMediaTime = rawTime;
+      } else {
+        final predicted = _pllMediaTime! + dt * _state.playbackRate;
+        final err = rawTime - predicted;
+        if (err.abs() > 0.35) {
+          // Real user seek inside the YouTube iframe or loop wraparound
+          _pllMediaTime = rawTime;
+        } else {
+          // Gentle proportional phase lock (never moves backwards while playing)
+          final corrected = predicted + err * 0.14;
+          _pllMediaTime = corrected >= _pllMediaTime!
+              ? corrected
+              : _pllMediaTime!;
+        }
       }
+      smoothMediaTime = _pllMediaTime!;
     } else {
-      _lastRawMediaTime = rawTime;
-      _lastRawMediaAnchorAt = now;
+      _pllMediaTime = rawTime;
+      _pllLastTickAt = now;
+      smoothMediaTime = rawTime;
     }
 
     var nextPos = _songTimeForMediaTime(smoothMediaTime);
@@ -761,12 +781,12 @@ class LessonStudioViewModel extends ChangeNotifier {
       nextPos = _state.loopStartSec!;
       _lastAuditionedEventId = null;
       final mediaTarget = _mediaTimeForSongTime(nextPos);
-      _lastRawMediaTime = mediaTarget;
-      _lastRawMediaAnchorAt = now;
+      _pllMediaTime = mediaTarget;
+      _pllLastTickAt = now;
       _videoBridge.seekTo(mediaTarget);
     }
 
-    if ((nextPos - _state.positionSec).abs() < 0.006 &&
+    if ((nextPos - _state.positionSec).abs() < 0.003 &&
         mediaState != ExternalMediaState.playing) {
       return;
     }
