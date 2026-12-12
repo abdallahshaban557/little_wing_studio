@@ -113,6 +113,186 @@ class LessonStudioViewModel extends ChangeNotifier {
     );
   }
 
+  /// Concise top-left video chapter badge (e.g., `01 / INTRO`).
+  String get activeSectionBadge {
+    final idx = _sections.indexWhere((s) => s.id == _state.selectedSectionId);
+    final numStr = ((idx >= 0 ? idx : 0) + 1).toString().padLeft(2, '0');
+    final label = switch (_state.selectedSectionId) {
+      'intro_1' => 'INTRO',
+      'intro_2' => 'INTRO II',
+      'verse_1' => 'VERSE 1',
+      'verse_2' => 'VERSE 2',
+      'solo_1' => 'SOLO I',
+      'solo_2' => 'SOLO II',
+      'coda' => 'CODA',
+      _ => 'LIVE',
+    };
+    return '$numStr / $label';
+  }
+
+  /// Compact relative chord shape label (e.g., `Em`, `G`, `Am`, `Bm7`).
+  String get currentShapeSymbol => _compactChord(activeEvent.chordSymbol);
+
+  /// Concert-pitch chord sounding a half-step lower in Eb standard tuning.
+  String get currentConcertChordSymbol =>
+      _transposeDownHalfStep(currentShapeSymbol);
+
+  /// Next upcoming distinct chord shape for the editorial card's `NEXT` slot.
+  String get nextChordSymbol {
+    final curr = currentShapeSymbol;
+    for (var i = _state.activeEventIndex + 1; i < _events.length; i++) {
+      final candidate = _compactChord(_events[i].chordSymbol);
+      if (candidate != curr) return candidate;
+    }
+    return 'Em9';
+  }
+
+  /// Concise, poetic pro-guitarist coaching headline & 2-line instruction
+  /// tailored to the current measure/chord for the cream editorial card.
+  ({String title, String body}) get editorialInsight {
+    final ev = activeEvent;
+    final m = ev.measure;
+    final chord = currentShapeSymbol;
+    if (ev.sectionId == 'intro_1') {
+      if (m == 1) {
+        return (
+          title: 'Launch from the 12th fret',
+          body: 'Brush the muted lower strings, chime fret 12, then slide smoothly down the low sixth string into the open E♭.',
+        );
+      }
+      if (m == 2) {
+        return (
+          title: 'Wrap the thumb, free the pinky',
+          body: 'Clamp fret 3 on the sixth string with your thumb so your ring and pinky can hammer the 6th and 9th ornaments above it.',
+        );
+      }
+      if (m == 3) {
+        return (
+          title: 'Hammer inside the 5th-fret barre',
+          body: 'Keep the thumb anchored on fret 5 and roll quick 5h7 and 5h8 trills across the upper strings without lifting the grip.',
+        );
+      }
+      if (m == 4) {
+        return (
+          title: 'Let the open bass pedal ring',
+          body: 'Strike the open sixth string and glide up to 7th position for the singing 8h10p8 voice on the second string.',
+        );
+      }
+      if (chord.startsWith('Bbm')) {
+        return (
+          title: 'Drop the whole grip one fret',
+          body: 'Keep the thumb-over minor-7th shape intact and slide chromatically down from fret 7 through fret 6 into Am.',
+        );
+      }
+      return (
+        title: 'Thumb first, then arpeggiate',
+        body: 'Strike the 7th-fret thumb bass alone, hold the index barre across D–G–B, and flick the pinky onto 7h10.',
+      );
+    }
+    if (ev.sectionId == 'intro_2') {
+      if (chord.startsWith('Am')) {
+        return (
+          title: 'Turn the chord inside out',
+          body: 'Land cleanly on fret 5, then prepare to move the bass to fret 3 on the fifth string while keeping fret 5 ringing above it.',
+        );
+      }
+      if (chord == 'C' && m == 6) {
+        return (
+          title: 'Gospel lift on the second string',
+          body: 'Hold the A-shape barre at fret 5 with root on 5:3 and flick your pinky onto fret 6 for a crisp sus4 release.',
+        );
+      }
+      if (chord == 'G') {
+        return (
+          title: 'Walk down into warm resonance',
+          body: 'Pass through B on the fifth string into the thumb-over G grip, letting the high 9th chime ring out cleanly.',
+        );
+      }
+      if (chord.startsWith('Fmaj')) {
+        return (
+          title: 'Stretch the pinky for the bell',
+          body: 'Wrap your thumb over fret 1, let the open G string bloom, and reach your pinky to fret 5 on the top string.',
+        );
+      }
+      if (chord == 'C') {
+        return (
+          title: 'Open C launchpad into D',
+          body: 'Let the open G ring between the bass root and upper dyad so the whole shape glides effortlessly up two frets.',
+        );
+      }
+      if (chord.startsWith('D')) {
+        return (
+          title: 'Let the open G drone bloom',
+          body: 'Slide the open-C shape up to fret 5 so the unfretted G string drones beneath the 2/4 slide melody.',
+        );
+      }
+      return (
+        title: 'Chime the 12th-fret harmonics',
+        body: 'Touch lightly directly over the 12th fretwire as Mitch Mitchell rolls in on snare, then play the 4-note pickup into Verse 1.',
+      );
+    }
+    if (ev.sectionId == 'verse_1') {
+      return (
+        title: 'Answer the vocal with glassy fills',
+        body: 'Roll the Strat volume back near 7 and weave single-note double-stops between the lyric phrases without crowding the pocket.',
+      );
+    }
+    if (ev.sectionId == 'verse_2') {
+      return (
+        title: 'Swell the volume toward overdrive',
+        body: 'Open the guitar volume knob from 8 to 10 across this chorus, pushing the Marshall from warm chime into singing sustain.',
+      );
+    }
+    if (ev.sectionId == 'solo_1') {
+      return (
+        title: 'Sing every bend like a voice',
+        body: 'Anchor in the 12th-to-17th fret E minor pentatonic box and lean into full-step vocal bends with wide wrist vibrato.',
+      );
+    }
+    if (ev.sectionId == 'solo_2') {
+      return (
+        title: 'Soar into the live-only climax',
+        body: 'Push past the studio fade-out into upper-register sky bends and oblique double-stops with full Marshall sustain.',
+      );
+    }
+    return (
+      title: 'Taper back to the Em9 harp coda',
+      body: 'Roll the Strat volume down smoothly as the descending pentatonic cascade resolves into a quiet arpeggiated Em9 shimmer.',
+    );
+  }
+
+  static String _compactChord(String raw) {
+    final first = raw.split('→').first.split('(').first.trim();
+    if (first == 'Am7' || first == 'Am11') return 'Am';
+    if (first == 'Em7') return 'Em';
+    if (first == 'G6') return 'G';
+    return first;
+  }
+
+  static String _transposeDownHalfStep(String chord) {
+    const map = [
+      ('Bbm', 'Am'),
+      ('Bm', 'B♭m'),
+      ('Am', 'A♭m'),
+      ('Em', 'E♭m'),
+      ('Fmaj', 'Emaj'),
+      ('Dadd', 'D♭add'),
+      ('G', 'G♭'),
+      ('C', 'B'),
+      ('D', 'D♭'),
+      ('F', 'E'),
+      ('A', 'A♭'),
+      ('B', 'B♭'),
+      ('E', 'E♭'),
+    ];
+    for (final (prefix, replacement) in map) {
+      if (chord.startsWith(prefix)) {
+        return '$replacement${chord.substring(prefix.length)}';
+      }
+    }
+    return chord;
+  }
+
   /// Fraction (0.0..1.0) of progress within the active [TabEvent].
   double get activeEventProgress {
     final ev = activeEvent;

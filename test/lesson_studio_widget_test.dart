@@ -1,14 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:little_wing_studio/app.dart';
-import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/pitch_intonation_ribbon.dart';
-import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/pro_inspector_panel.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/editorial_coaching_card.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/interactive_fretboard.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/synced_tab_viewer.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'renders Little Wing Studio with micro-intonation ribbon, synced fretboard, and tablature',
+    'renders Little Wing Studio editorial cinema layout, cream coaching card, 18-fret fretboard, and timeline tab',
     (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.physicalSize = const Size(1440, 860);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -16,41 +17,45 @@ void main() {
       await tester.pumpWidget(const LittleWingStudioApp());
       await tester.pumpAndSettle();
 
-      // Header & Stage
-      expect(find.text('LITTLE WING STUDIO'), findsOneWidget);
-      expect(find.text('PRO MASTERCLASS'), findsOneWidget);
+      // Cream editorial monograph card & video corner HUD
+      expect(find.byType(EditorialCoachingCard), findsOneWidget);
+      expect(find.text('Little Wing'), findsOneWidget);
+      expect(find.text('JIMI HENDRIX'), findsOneWidget);
+      expect(find.text('SHAPE'), findsOneWidget);
+      expect(find.text('SOUNDS'), findsOneWidget);
+      expect(find.text('NEXT'), findsOneWidget);
+      expect(find.text('TUNING'), findsOneWidget);
+      expect(find.text('01 / INTRO'), findsOneWidget);
 
-      // Synced Fretboard, Tablature & Live Pitch Intonation Ribbon
-      expect(find.text('SYNCED STRATOCASTER FRETBOARD'), findsOneWidget);
-      expect(find.text('SYNCED NOTE-BY-NOTE TABLATURE'), findsOneWidget);
-      expect(find.byType(PitchIntonationRibbon), findsWidgets);
+      // Synced 18-fret fretboard & continuous timeline tab
+      expect(find.byType(InteractiveFretboard), findsOneWidget);
+      expect(find.byType(SyncedTabViewer), findsOneWidget);
 
-      // Initial atomic event 1 visible in overlay & inspector
-      expect(find.textContaining('Em • Percussive Muted Rake'), findsWidgets);
+      // Opening insight visible
+      expect(find.text('Launch from the 12th fret'), findsOneWidget);
 
-      // Step to next note via transport Next button
-      await tester.tap(find.byIcon(Icons.skip_next_rounded));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Em • High G Bell Accent'), findsWidgets);
-
-      // Switch to Chapters tab and verify all 7 DSP-measured chapters including Finale & Coda
+      // Open Chapters dialog and jump to Finale & Em9 Harp Coda
       await tester.tap(find.text('Chapters (7)'));
       await tester.pumpAndSettle();
       expect(
         find.text('Intro I: Opening Rake, G6 & Chromatic Walk'),
         findsOneWidget,
       );
-
-      final chapterScrollable = find.descendant(
-        of: find.byType(ProInspectorPanel),
+      final dialogScrollable = find.descendant(
+        of: find.byType(Dialog),
         matching: find.byType(Scrollable),
       );
       await tester.scrollUntilVisible(
         find.text("RAH '69 Finale & Em9 Harp Coda"),
-        220,
-        scrollable: chapterScrollable,
+        180,
+        scrollable: dialogScrollable,
       );
       expect(find.text("RAH '69 Finale & Em9 Harp Coda"), findsOneWidget);
+
+      await tester.tap(find.text("RAH '69 Finale & Em9 Harp Coda"));
+      await tester.pumpAndSettle();
+      expect(find.text('07 / CODA'), findsOneWidget);
+      expect(find.text('Taper back to the Em9 harp coda'), findsOneWidget);
     },
   );
 }

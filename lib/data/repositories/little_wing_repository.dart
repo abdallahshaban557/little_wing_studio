@@ -48,6 +48,16 @@ class LittleWingRepository {
   List<PerformanceSource> getPerformanceSources() {
     return const [
       PerformanceSource(
+        id: 'rah_1969_yt',
+        title: 'Royal Albert Hall \'69 (Live Video)',
+        venueDate: 'London, UK • Feb 24, 1969 • Official Concert Video',
+        mode: PerformanceMode.youtubeLive,
+        youtubeVideoId: 'uUpAnmWJa2M',
+        defaultSyncOffsetSec: 0.0,
+        warpMap: _rah1969WarpMap,
+        description: 'Official Royal Albert Hall (Feb 24, 1969) live concert video synced to all 744 onset-locked notes. Use ±50ms or PIN ANCHOR to fine-tune if needed.',
+      ),
+      PerformanceSource(
         id: 'rah_1969_master_audio',
         title: 'Royal Albert Hall \'69 (0ms-Locked Live Audio)',
         venueDate: 'London, UK • Feb 24, 1969 • Exact Synced Master',
@@ -55,17 +65,7 @@ class LittleWingRepository {
         directAudioUrl: rah1969MasterAudioUrl,
         defaultSyncOffsetSec: 0.0,
         warpMap: _rah1969WarpMap,
-        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master recording that all 796 note onsets were extracted from (0ms HTML5 audio sync + animated stage).',
-      ),
-      PerformanceSource(
-        id: 'rah_1969_yt',
-        title: 'Royal Albert Hall \'69 (YouTube Embed)',
-        venueDate: 'London, UK • Official Legacy Recordings (3:15)',
-        mode: PerformanceMode.youtubeLive,
-        youtubeVideoId: 'uUpAnmWJa2M',
-        defaultSyncOffsetSec: 0.0,
-        warpMap: _rah1969WarpMap,
-        description: 'Official YouTube release of the same Royal Albert Hall Feb 24, 1969 performance. Use ±50ms or PIN ANCHOR if YouTube padding differs slightly.',
+        description: 'Streams the exact Royal Albert Hall Feb 24, 1969 live master audio that all 744 note onsets were extracted from (0ms HTML5 audio lock).',
       ),
       PerformanceSource(
         id: 'rah_1969_alt_yt',

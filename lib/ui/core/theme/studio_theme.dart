@@ -10,28 +10,41 @@ import '../../../domain/models/guitar_note.dart';
 import '../../../domain/models/video_annotation.dart';
 
 abstract final class StudioColors {
-  static const Color obsidian = Color(0xFF0B0A0E);
-  static const Color console = Color(0xFF141219);
-  static const Color consoleRaised = Color(0xFF1C1923);
-  static const Color consoleBorder = Color(0xFF2D2838);
+  // Editorial cinema dark surfaces
+  static const Color obsidian = Color(0xFF0A0B0E);
+  static const Color stageBlack = Color(0xFF0D0E12);
+  static const Color console = Color(0xFF14161A);
+  static const Color consoleRaised = Color(0xFF1C1F25);
+  static const Color consoleBorder = Color(0xFF282C34);
+  static const Color fretboardGraphite = Color(0xFF181A1E);
+  static const Color tabSurface = Color(0xFF111317);
 
+  // Warm archival music-book cream editorial card palette
+  static const Color editorialCream = Color(0xFFF5F1E8);
+  static const Color editorialDivider = Color(0xFFDFD8C8);
+  static const Color editorialInk = Color(0xFF1B1A17);
+  static const Color editorialMuted = Color(0xFF726B5F);
+  static const Color editorialTerracotta = Color(0xFFB85A3A);
+
+  // Musical voice accents
   static const Color amberGold = Color(0xFFE8A849);
-  static const Color amberGlow = Color(0xFFFFC971);
-  static const Color valveCyan = Color(0xFF56C2D6);
-  static const Color overdriveCrimson = Color(0xFFE05A47);
+  static const Color amberGlow = Color(0xFFF6C36C);
+  static const Color thumbMint = Color(0xFF9CD8C4);
+  static const Color valveCyan = Color(0xFF63C5D8);
+  static const Color overdriveCrimson = Color(0xFFD9644A);
   static const Color harmonicViolet = Color(0xFFA78BFA);
-  static const Color emeraldPocket = Color(0xFF4ADE80);
+  static const Color emeraldPocket = Color(0xFF6BD4A2);
 
-  static const Color ivory = Color(0xFFF4EFE6);
-  static const Color parchment = Color(0xFFB3AA9B);
-  static const Color mutedSlate = Color(0xFF777080);
+  static const Color ivory = Color(0xFFF2EFE9);
+  static const Color parchment = Color(0xFFA6AAB3);
+  static const Color mutedSlate = Color(0xFF6E7480);
 
-  // Vintage 1968 maple / rosewood fretboard tones
-  static const Color rosewoodDark = Color(0xFF221614);
-  static const Color rosewoodMid = Color(0xFF33211D);
-  static const Color fretWire = Color(0xFFB5A996);
-  static const Color nutBone = Color(0xFFE6DCC8);
-  static const Color inlayPearl = Color(0x44EAE1D0);
+  // Fretboard hardware tones
+  static const Color rosewoodDark = Color(0xFF181A1E);
+  static const Color rosewoodMid = Color(0xFF1D2026);
+  static const Color fretWire = Color(0xFF3A3F4A);
+  static const Color nutBone = Color(0xFFDDD6C7);
+  static const Color inlayPearl = Color(0xFF4F5561);
 
   static Color categoryColor(AnnotationCategory category) => switch (category) {
     AnnotationCategory.voicing => amberGold,
@@ -72,6 +85,7 @@ abstract final class StudioColors {
 
 abstract final class StudioTheme {
   static const String monoFamily = 'monospace';
+  static const String serifFamily = 'Georgia';
 
   static ThemeData darkTheme() {
     final base = ThemeData.dark(useMaterial3: true);

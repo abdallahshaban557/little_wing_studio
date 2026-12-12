@@ -1,544 +1,349 @@
-/// Smoothly auto-scrolling 6-string guitar tablature strip synced beat-for-beat
-/// with the live Hendrix video and interactive fretboard.
-///
-/// Features:
-/// - Continuous gliding vertical playhead cursor sweeping across the active beat
-/// - Cross-column tie/slur link indicators for connected slides/hammer-ons
-/// - Parenthesized sustained ringing bass notation `(3)` / `(0)`
-/// - Click any column to immediately seek and audition
+/// Continuous 60 FPS time-proportional scrolling 6-string guitar tablature
+/// canvas with a fixed golden vertical playhead, horizontal sustain tails,
+/// measure barlines, chord markers (`| Em`, `| G`, `| Am`, `| C`), and
+/// click/drag time scrubbing.
 library;
 
-import 'package:little_wing_studio/domain/models/guitar_note.dart';
+import 'dart:math' as math;
+
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
 import 'package:material_ui/material_ui.dart';
 
-class SyncedTabViewer extends StatefulWidget {
+class SyncedTabViewer extends StatelessWidget {
   const SyncedTabViewer({super.key, required this.viewModel});
 
   final LessonStudioViewModel viewModel;
 
-  @override
-  State<SyncedTabViewer> createState() => _SyncedTabViewerState();
-}
-
-class _SyncedTabViewerState extends State<SyncedTabViewer> {
-  final ScrollController _scrollController = ScrollController();
-  int _lastScrolledIndex = -1;
-
-  static const double _columnWidth = 48.0;
-  static const List<String> _ebStrings = ['eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
+  static const double _pxPerSec = 148.0;
+  static const double _leftGutterW = 36.0;
+  static const List<String> _ebStrings = ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
 
   @override
-  void didUpdateWidget(covariant SyncedTabViewer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncScrollToActive();
-  }
-
-  void _syncScrollToActive() {
-    final activeIndex = widget.viewModel.state.activeEventIndex;
-    if (activeIndex == _lastScrolledIndex || !_scrollController.hasClients) {
-      return;
-    }
-    _lastScrolledIndex = activeIndex;
-
-    final viewport = _scrollController.position.viewportDimension;
-    final targetOffset = (activeIndex * _columnWidth - viewport * 0.32).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
-
-    _scrollController.animateTo(
-      targetOffset,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final state = widget.viewModel.state;
-    final events = widget.viewModel.events;
+    final state = viewModel.state;
+    final events = viewModel.events;
     final strings = state.useConcertPitchLabels ? _ebStrings : _stdStrings;
-    final progress = widget.viewModel.activeEventProgress;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollToActive());
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: BoxDecoration(
-        color: StudioColors.console,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StudioColors.consoleBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.queue_music_rounded,
-                size: 15,
-                color: StudioColors.valveCyan,
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                'SYNCED NOTE-BY-NOTE TABLATURE',
-                style: TextStyle(
-                  color: StudioColors.ivory,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'Bar ${widget.viewModel.activeEvent.measure} • Beat ${widget.viewModel.activeEvent.beat.toStringAsFixed(1)} • Tap any column to seek',
-                style: TextStyle(
-                  fontFamily: StudioTheme.monoFamily,
-                  color: StudioColors.parchment.withValues(alpha: 0.82),
-                  fontSize: 10.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+      height: 158,
+      color: StudioColors.tabSurface,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final playheadX = _leftGutterW + (width - _leftGutterW) * 0.19;
 
-          SizedBox(
-            height: 164,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Fixed Left Stave String Labels
-                Container(
-                  width: 34,
-                  padding: const EdgeInsets.only(top: 34, bottom: 20),
-                  decoration: const BoxDecoration(
-                    color: StudioColors.consoleRaised,
-                    borderRadius: BorderRadius.horizontal(
-                      left: Radius.circular(8),
-                    ),
-                    border: Border(
-                      right: BorderSide(color: StudioColors.consoleBorder),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: strings.map((s) {
-                      return Text(
-                        s,
-                        style: const TextStyle(
-                          fontFamily: StudioTheme.monoFamily,
-                          color: StudioColors.amberGlow,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-
-                // Scrollable Measure / Event Columns
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(8),
-                    ),
-                    child: Container(
-                      color: StudioColors.obsidian.withValues(alpha: 0.6),
-                      child: ListView.builder(
-                        controller: _scrollController,
-                        scrollDirection: Axis.horizontal,
-                        itemCount: events.length,
-                        itemExtent: _columnWidth,
-                        itemBuilder: (context, index) {
-                          final ev = events[index];
-                          final prevEv = index > 0 ? events[index - 1] : null;
-                          final nextEv = index + 1 < events.length
-                              ? events[index + 1]
-                              : null;
-                          final isActive = index == state.activeEventIndex;
-                          final isNewMeasure =
-                              prevEv == null || prevEv.measure != ev.measure;
-                          final showChordHeader =
-                              isNewMeasure ||
-                              prevEv.chordSymbol != ev.chordSymbol;
-                          final isInLoop =
-                              state.loopEnabled &&
-                              state.loopStartSec != null &&
-                              state.loopEndSec != null &&
-                              ev.startSec >= state.loopStartSec! - 0.05 &&
-                              ev.startSec < state.loopEndSec!;
-
-                          return _TabEventColumn(
-                            event: ev,
-                            nextEvent: nextEv,
-                            columnWidth: _columnWidth,
-                            isActive: isActive,
-                            activeProgress: isActive ? progress : 0.0,
-                            isNewMeasure: isNewMeasure,
-                            showChordHeader: showChordHeader,
-                            isInLoop: isInLoop,
-                            onTap: () => widget.viewModel.seekToEvent(
-                              index,
-                              audition: true,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) {
+              final dx = details.localPosition.dx - playheadX;
+              final targetSec = state.positionSec + dx / _pxPerSec;
+              viewModel.seekTo(targetSec, audition: !state.isPlaying);
+            },
+            onHorizontalDragUpdate: (details) {
+              final deltaSec = -details.delta.dx / _pxPerSec;
+              viewModel.seekTo(state.positionSec + deltaSec, audition: false);
+            },
+            child: CustomPaint(
+              size: Size(width, 158),
+              painter: _TimelineTabPainter(
+                events: events,
+                positionSec: state.positionSec,
+                activeEventIndex: state.activeEventIndex,
+                loopEnabled: state.loopEnabled,
+                loopStartSec: state.loopStartSec,
+                loopEndSec: state.loopEndSec,
+                pxPerSec: _pxPerSec,
+                leftGutterW: _leftGutterW,
+                playheadX: playheadX,
+                stringLabels: strings,
+              ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
 }
 
-class _TabEventColumn extends StatelessWidget {
-  const _TabEventColumn({
-    required this.event,
-    required this.nextEvent,
-    required this.columnWidth,
-    required this.isActive,
-    required this.activeProgress,
-    required this.isNewMeasure,
-    required this.showChordHeader,
-    required this.isInLoop,
-    required this.onTap,
+class _TimelineTabPainter extends CustomPainter {
+  _TimelineTabPainter({
+    required this.events,
+    required this.positionSec,
+    required this.activeEventIndex,
+    required this.loopEnabled,
+    required this.loopStartSec,
+    required this.loopEndSec,
+    required this.pxPerSec,
+    required this.leftGutterW,
+    required this.playheadX,
+    required this.stringLabels,
   });
 
-  final TabEvent event;
-  final TabEvent? nextEvent;
-  final double columnWidth;
-  final bool isActive;
-  final double activeProgress;
-  final bool isNewMeasure;
-  final bool showChordHeader;
-  final bool isInLoop;
-  final VoidCallback onTap;
+  final List<TabEvent> events;
+  final double positionSec;
+  final int activeEventIndex;
+  final bool loopEnabled;
+  final double? loopStartSec;
+  final double? loopEndSec;
+  final double pxPerSec;
+  final double leftGutterW;
+  final double playheadX;
+  final List<String> stringLabels;
 
   @override
-  Widget build(BuildContext context) {
-    final notesByString = {for (final n in event.notes) n.stringNumber: n};
-    final sustainedByString = {
-      for (final n in event.sustainedNotes) n.stringNumber: n,
-    };
-    final nextStrings = nextEvent?.linkedFromPrevious == true
-        ? nextEvent!.notes.map((n) => n.stringNumber).toSet()
-        : const <int>{};
-    final hasThumb =
-        event.notes.any((n) => n.finger == FretFinger.thumb) ||
-        event.sustainedNotes.any((n) => n.finger == FretFinger.thumb);
-    final accent = StudioColors.categoryColor(event.callout.category);
+  void paint(Canvas canvas, Size size) {
+    const topHeaderH = 26.0;
+    const bottomPad = 14.0;
+    final staffTop = topHeaderH + 8.0;
+    final staffBottom = size.height - bottomPad;
+    final stringSpacing = (staffBottom - staffTop) / 5;
 
-    return InkWell(
-      onTap: onTap,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            decoration: BoxDecoration(
-              color: isActive
-                  ? accent.withValues(alpha: 0.15)
-                  : isInLoop
-                  ? StudioColors.valveCyan.withValues(alpha: 0.06)
-                  : Colors.transparent,
-              border: Border(
-                left: BorderSide(
-                  color: isActive
-                      ? accent
-                      : isNewMeasure
-                      ? StudioColors.consoleBorder
-                      : StudioColors.consoleBorder.withValues(alpha: 0.25),
-                  width: isActive ? 2.0 : (isNewMeasure ? 1.3 : 0.6),
-                ),
-              ),
-            ),
-            child: Column(
-              children: [
-                // Measure + Chord header (only shown on measure/chord change for clean single-note density)
-                Container(
-                  height: 34,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 3,
-                    vertical: 2,
-                  ),
-                  alignment: Alignment.centerLeft,
-                  child: showChordHeader
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (isNewMeasure)
-                              Text(
-                                'm.${event.measure}',
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
-                                style: const TextStyle(
-                                  fontFamily: StudioTheme.monoFamily,
-                                  color: StudioColors.mutedSlate,
-                                  fontSize: 8,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            Text(
-                              event.chordSymbol,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: isActive
-                                    ? accent
-                                    : StudioColors.amberGold.withValues(
-                                        alpha: 0.85,
-                                      ),
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        )
-                      : isActive
-                      ? Text(
-                          '${event.startSec.toStringAsFixed(1)}s',
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontFamily: StudioTheme.monoFamily,
-                            color: accent,
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
+    double timeToX(double sec) => playheadX + (sec - positionSec) * pxPerSec;
 
-                // 6-String Tab Stave Lines
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(6, (idx) {
-                      final stringNum = idx + 1;
-                      final note = notesByString[stringNum];
-                      final sustained = note == null && stringNum >= 5
-                          ? sustainedByString[stringNum]
-                          : null;
-                      final linkOut =
-                          note != null && nextStrings.contains(stringNum);
-                      final linkIn = event.linkedFromPrevious && note != null;
+    // 1. Optional A-B Loop Highlight Region
+    if (loopEnabled && loopStartSec != null && loopEndSec != null) {
+      final lx1 = timeToX(loopStartSec!).clamp(leftGutterW, size.width);
+      final lx2 = timeToX(loopEndSec!).clamp(leftGutterW, size.width);
+      if (lx2 > lx1) {
+        canvas.drawRect(
+          Rect.fromLTRB(lx1, topHeaderH, lx2, size.height),
+          Paint()..color = StudioColors.amberGold.withValues(alpha: 0.06),
+        );
+      }
+    }
 
-                      return SizedBox(
-                        height: 17,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            // Base horizontal stave line
-                            Container(
-                              height: 0.9,
-                              color: StudioColors.consoleBorder.withValues(
-                                alpha: 0.85,
-                              ),
-                            ),
-                            // Visual slur/tie connector entering from previous column
-                            if (linkIn)
-                              Positioned(
-                                left: 0,
-                                width: columnWidth * 0.35,
-                                child: Container(
-                                  height: 1.8,
-                                  color: StudioColors.valveCyan.withValues(
-                                    alpha: isActive ? 0.85 : 0.45,
-                                  ),
-                                ),
-                              ),
-                            // Visual slur/tie connector exiting to next column
-                            if (linkOut)
-                              Positioned(
-                                right: 0,
-                                width: columnWidth * 0.35,
-                                child: Container(
-                                  height: 1.8,
-                                  color: StudioColors.valveCyan.withValues(
-                                    alpha: isActive ? 0.85 : 0.45,
-                                  ),
-                                ),
-                              ),
-                            // Sustained ringing bass note (e.g., `(3)` or `(0)`)
-                            if (sustained != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 3,
-                                ),
-                                color: StudioColors.obsidian.withValues(
-                                  alpha: 0.85,
-                                ),
-                                child: Text(
-                                  '(${sustained.fret})',
-                                  style: TextStyle(
-                                    fontFamily: StudioTheme.monoFamily,
-                                    color: StudioColors.amberGold.withValues(
-                                      alpha: isActive ? 0.85 : 0.45,
-                                    ),
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            // Freshly attacked note token
-                            if (note != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 0.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isActive
-                                      ? StudioColors.obsidian
-                                      : StudioColors.console,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: isActive
-                                      ? Border.all(
-                                          color: StudioColors.techniqueColor(
-                                            note.technique,
-                                            isAccent: note.isAccent,
-                                          ).withValues(alpha: 0.85),
-                                          width: 1.0,
-                                        )
-                                      : null,
-                                ),
-                                child: Text(
-                                  note.tabToken,
-                                  style: TextStyle(
-                                    fontFamily: StudioTheme.monoFamily,
-                                    color: StudioColors.techniqueColor(
-                                      note.technique,
-                                      isAccent: note.isAccent,
-                                    ),
-                                    fontStyle:
-                                        note.isGraceNote ||
-                                            event.isSubBeatOrnament
-                                        ? FontStyle.italic
-                                        : FontStyle.normal,
-                                    fontSize: note.isGraceNote ? 9.5 : 10.5,
-                                    fontWeight: isActive
-                                        ? FontWeight.w900
-                                        : FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ),
-                ),
+    // 2. Six Horizontal Tab Stave Lines
+    final linePaint = Paint()
+      ..color = const Color(0xFF262A32)
+      ..strokeWidth = 1.0;
+    for (var s = 0; s < 6; s++) {
+      final y = staffTop + s * stringSpacing;
+      canvas.drawLine(Offset(leftGutterW, y), Offset(size.width, y), linePaint);
+    }
 
-                // Footer: Thumb-over marker or concise time cue
-                SizedBox(
-                  height: 20,
-                  child: Center(
-                    child: hasThumb
-                        ? Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: StudioColors.overdriveCrimson.withValues(
-                                alpha: 0.2,
-                              ),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'T',
-                              style: TextStyle(
-                                fontFamily: StudioTheme.monoFamily,
-                                color: StudioColors.overdriveCrimson,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            isNewMeasure || isActive
-                                ? '${event.startSec.toStringAsFixed(1)}s'
-                                : '·',
-                            style: TextStyle(
-                              fontFamily: StudioTheme.monoFamily,
-                              color: isActive
-                                  ? StudioColors.ivory
-                                  : StudioColors.mutedSlate,
-                              fontSize: 8.5,
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+    // 3. Determine Visible Time Range for Fast O(visible) Rendering
+    final minVisibleSec =
+        positionSec - (playheadX - leftGutterW) / pxPerSec - 1.5;
+    final maxVisibleSec =
+        positionSec + (size.width - playheadX) / pxPerSec + 1.0;
 
-          // Continuous Gliding Vertical Playhead Cursor on the Active Column
-          if (isActive)
-            Positioned(
-              left: (activeProgress * (columnWidth - 3)).clamp(
-                0.0,
-                columnWidth - 3,
-              ),
-              top: 28,
-              bottom: 16,
-              child: IgnorePointer(
-                child: Column(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: StudioColors.amberGlow,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: StudioColors.amberGlow.withValues(
-                              alpha: 0.8,
-                            ),
-                            blurRadius: 6,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Container(
-                        width: 2.0,
-                        decoration: BoxDecoration(
-                          color: StudioColors.amberGlow.withValues(alpha: 0.85),
-                          boxShadow: [
-                            BoxShadow(
-                              color: StudioColors.amberGlow.withValues(
-                                alpha: 0.55,
-                              ),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+    final startIdx = _lowerBound(minVisibleSec);
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(leftGutterW, 0, size.width - leftGutterW, size.height),
     );
+
+    // Pass A: Measure Barlines, Chord Headers & Horizontal Sustain Duration Tails
+    final barPaint = Paint()
+      ..color = const Color(0xFF313640)
+      ..strokeWidth = 1.0;
+
+    for (var i = startIdx; i < events.length; i++) {
+      final ev = events[i];
+      if (ev.startSec > maxVisibleSec) break;
+
+      final x = timeToX(ev.startSec);
+      final prevEv = i > 0 ? events[i - 1] : null;
+      final isNewMeasure = prevEv == null || prevEv.measure != ev.measure;
+      final isChordChange =
+          prevEv == null || prevEv.chordSymbol != ev.chordSymbol;
+
+      if (isNewMeasure || isChordChange) {
+        canvas.drawLine(
+          Offset(x - 10, staffTop - 4),
+          Offset(x - 10, staffBottom + 4),
+          barPaint,
+        );
+        // Header vertical tick + chord label (`| Am`, `| C`, `| G`)
+        canvas.drawLine(
+          Offset(x - 10, 6),
+          Offset(x - 10, 20),
+          Paint()
+            ..color = StudioColors.amberGold.withValues(alpha: 0.65)
+            ..strokeWidth = 1.2,
+        );
+        _drawText(
+          canvas,
+          _compactChord(ev.chordSymbol),
+          Offset(x - 4, 13),
+          color: StudioColors.amberGold.withValues(alpha: 0.90),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          alignLeft: true,
+        );
+      }
+
+      final isActive =
+          i == activeEventIndex ||
+          (ev.startSec <= positionSec && positionSec < ev.endSec);
+      final tailEndX = timeToX(ev.endSec) - 6;
+
+      for (final note in ev.notes) {
+        final y = staffTop + (note.stringNumber - 1) * stringSpacing;
+        if (tailEndX > x + 10) {
+          canvas.drawLine(
+            Offset(x + 9, y),
+            Offset(tailEndX, y),
+            Paint()
+              ..color = isActive
+                  ? StudioColors.amberGold.withValues(alpha: 0.85)
+                  : const Color(0xFF4C5361).withValues(alpha: 0.55)
+              ..strokeWidth = isActive ? 1.8 : 1.1,
+          );
+        }
+      }
+    }
+
+    // Pass B: Note Fret Badges (drawn cleanly on top of lines & tails)
+    for (var i = startIdx; i < events.length; i++) {
+      final ev = events[i];
+      if (ev.startSec > maxVisibleSec) break;
+      final x = timeToX(ev.startSec);
+      final isActive =
+          i == activeEventIndex ||
+          (ev.startSec <= positionSec && positionSec < ev.endSec);
+      final isPast = ev.endSec <= positionSec && !isActive;
+
+      for (final note in ev.notes) {
+        final y = staffTop + (note.stringNumber - 1) * stringSpacing;
+        final token = note.tabToken;
+        final pillW = math.max(17.0, token.length * 7.2 + 7.0);
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(x, y), width: pillW, height: 16.5),
+          const Radius.circular(3.5),
+        );
+
+        if (isActive) {
+          // Crisp warm-amber active badge matching the editorial reference
+          canvas.drawRRect(rect, Paint()..color = StudioColors.amberGold);
+          _drawText(
+            canvas,
+            token,
+            Offset(x, y),
+            color: const Color(0xFF14161A),
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            mono: true,
+          );
+        } else {
+          // Clean dark mask so the stave line breaks neatly around the fret number
+          canvas.drawRRect(rect, Paint()..color = StudioColors.tabSurface);
+          _drawText(
+            canvas,
+            token,
+            Offset(x, y),
+            color: isPast ? const Color(0xFF676D7A) : const Color(0xFFDDE1E8),
+            fontSize: 10.5,
+            fontWeight: isPast ? FontWeight.w500 : FontWeight.w600,
+            mono: true,
+          );
+        }
+      }
+    }
+
+    // 4. Fixed Golden Vertical Playhead Line + Top Triangle Marker
+    canvas.drawLine(
+      Offset(playheadX, 10),
+      Offset(playheadX, size.height),
+      Paint()
+        ..color = StudioColors.amberGold.withValues(alpha: 0.90)
+        ..strokeWidth = 1.5,
+    );
+    final tri = Path()
+      ..moveTo(playheadX - 4.5, 5)
+      ..lineTo(playheadX + 4.5, 5)
+      ..lineTo(playheadX, 11.5)
+      ..close();
+    canvas.drawPath(tri, Paint()..color = StudioColors.amberGold);
+
+    canvas.restore();
+
+    // 5. Fixed Left `TAB` & String Tuning Gutter
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, leftGutterW, size.height),
+      Paint()..color = StudioColors.tabSurface,
+    );
+    _drawText(
+      canvas,
+      'TAB',
+      Offset(leftGutterW / 2, 13),
+      color: StudioColors.mutedSlate,
+      fontSize: 9,
+      fontWeight: FontWeight.w700,
+      mono: true,
+    );
+    for (var s = 0; s < 6; s++) {
+      final y = staffTop + s * stringSpacing;
+      _drawText(
+        canvas,
+        stringLabels[s],
+        Offset(leftGutterW / 2, y),
+        color: StudioColors.parchment,
+        fontSize: 9.5,
+        fontWeight: FontWeight.w500,
+        mono: true,
+      );
+    }
+  }
+
+  int _lowerBound(double minSec) {
+    var lo = 0;
+    var hi = events.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (events[mid].endSec < minSec) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return math.max(0, lo - 2);
+  }
+
+  static String _compactChord(String raw) {
+    final first = raw.split('→').first.split('(').first.trim();
+    if (first == 'Am7' || first == 'Am11') return 'Am';
+    if (first == 'Em7') return 'Em';
+    if (first == 'G6') return 'G';
+    return first;
+  }
+
+  void _drawText(
+    Canvas canvas,
+    String text,
+    Offset pos, {
+    required Color color,
+    required double fontSize,
+    FontWeight fontWeight = FontWeight.w600,
+    bool mono = false,
+    bool alignLeft = false,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: mono ? StudioTheme.monoFamily : null,
+          color: color,
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final dx = alignLeft ? pos.dx : pos.dx - tp.width / 2;
+    tp.paint(canvas, Offset(dx, pos.dy - tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant _TimelineTabPainter oldDelegate) {
+    return (oldDelegate.positionSec - positionSec).abs() > 0.002 ||
+        oldDelegate.activeEventIndex != activeEventIndex ||
+        oldDelegate.loopEnabled != loopEnabled ||
+        oldDelegate.loopStartSec != loopStartSec ||
+        oldDelegate.loopEndSec != loopEndSec;
   }
 }

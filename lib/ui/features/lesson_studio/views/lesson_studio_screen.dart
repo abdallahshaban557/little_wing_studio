@@ -1,16 +1,18 @@
-/// Main responsive studio screen uniting the top console bar, live 16:9
-/// annotated video stage, transport controls, pro masterclass inspector,
-/// interactive 22-fret fretboard, and synced scrolling tablature.
+/// Editorial 4-band cinema layout for Little Wing Studio:
+/// 1. Top 50/50 Split: Live Hendrix Royal Albert Hall video (left) + warm cream
+///    editorial coaching monograph card (right)
+/// 2. Full-width minimalist matte-graphite 18-fret fretboard
+/// 3. Full-width 60fps continuous time-proportional scrolling tablature
+/// 4. Slim cinema transport & source control footer
 library;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/studio_theme.dart';
 import '../view_models/lesson_studio_view_model.dart';
+import 'widgets/editorial_coaching_card.dart';
 import 'widgets/interactive_fretboard.dart';
-import 'widgets/pro_inspector_panel.dart';
-import 'widgets/studio_top_bar.dart';
 import 'widgets/synced_tab_viewer.dart';
 import 'widgets/transport_control_bar.dart';
 import 'widgets/video_stage_panel.dart';
@@ -46,21 +48,46 @@ class LessonStudioScreen extends StatelessWidget {
             child: ListenableBuilder(
               listenable: viewModel,
               builder: (context, _) {
-                return Column(
-                  children: [
-                    StudioTopBar(viewModel: viewModel),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isWide = constraints.maxWidth >= 1080;
-                          if (isWide) {
-                            return _WideStudioLayout(viewModel: viewModel);
-                          }
-                          return _CompactStudioLayout(viewModel: viewModel);
-                        },
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 860;
+                    return Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(isWide ? 14 : 8),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1380),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: StudioColors.stageBlack,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: StudioColors.consoleBorder,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  blurRadius: 32,
+                                  offset: const Offset(0, 14),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: isWide
+                                  ? _WideEditorialFrame(
+                                      viewModel: viewModel,
+                                      availableHeight:
+                                          constraints.maxHeight - 28,
+                                    )
+                                  : _CompactEditorialFrame(
+                                      viewModel: viewModel,
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 );
               },
             ),
@@ -71,89 +98,75 @@ class LessonStudioScreen extends StatelessWidget {
   }
 }
 
-class _WideStudioLayout extends StatelessWidget {
-  const _WideStudioLayout({required this.viewModel});
+class _WideEditorialFrame extends StatelessWidget {
+  const _WideEditorialFrame({
+    required this.viewModel,
+    required this.availableHeight,
+  });
 
   final LessonStudioViewModel viewModel;
+  final double availableHeight;
 
   @override
   Widget build(BuildContext context) {
+    // Fit cleanly in one full desktop viewport with zero scrolling whenever height >= 640
+    final fitsViewport = availableHeight >= 640;
+    final topSplit = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(flex: 52, child: VideoStagePanel(viewModel: viewModel)),
+        Expanded(flex: 48, child: EditorialCoachingCard(viewModel: viewModel)),
+      ],
+    );
+
+    if (fitsViewport) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: topSplit),
+          InteractiveFretboard(viewModel: viewModel),
+          SyncedTabViewer(viewModel: viewModel),
+          TransportControlBar(viewModel: viewModel),
+        ],
+      );
+    }
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top Split: Left 16:9 Live Video + Transport | Right Pro Inspector
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 68,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      VideoStagePanel(viewModel: viewModel),
-                      const SizedBox(height: 10),
-                      TransportControlBar(viewModel: viewModel),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 32,
-                  child: SizedBox(
-                    height: 540,
-                    child: ProInspectorPanel(viewModel: viewModel),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Full-Width Synced 22-Fret Stratocaster Fretboard
+          SizedBox(height: 340, child: topSplit),
           InteractiveFretboard(viewModel: viewModel),
-          const SizedBox(height: 12),
-
-          // Full-Width Synced Scrolling 6-String Tablature
           SyncedTabViewer(viewModel: viewModel),
-          const SizedBox(height: 8),
-
-          // Keyboard shortcut hint footer
-          const Center(
-            child: Text(
-              'Shortcuts: Space Play/Pause  •  ← / → Step Note-by-Note  •  [ / ] Set Loop A/B  •  L Loop  •  A Audition Chord',
-              style: TextStyle(color: StudioColors.mutedSlate, fontSize: 11),
-            ),
-          ),
+          TransportControlBar(viewModel: viewModel),
         ],
       ),
     );
   }
 }
 
-class _CompactStudioLayout extends StatelessWidget {
-  const _CompactStudioLayout({required this.viewModel});
+class _CompactEditorialFrame extends StatelessWidget {
+  const _CompactEditorialFrame({required this.viewModel});
 
   final LessonStudioViewModel viewModel;
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          VideoStagePanel(viewModel: viewModel),
-          const SizedBox(height: 10),
-          TransportControlBar(viewModel: viewModel),
-          const SizedBox(height: 12),
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: VideoStagePanel(viewModel: viewModel),
+          ),
+          SizedBox(
+            height: 280,
+            child: EditorialCoachingCard(viewModel: viewModel),
+          ),
           InteractiveFretboard(viewModel: viewModel),
-          const SizedBox(height: 12),
           SyncedTabViewer(viewModel: viewModel),
-          const SizedBox(height: 12),
-          SizedBox(height: 480, child: ProInspectorPanel(viewModel: viewModel)),
+          TransportControlBar(viewModel: viewModel),
         ],
       ),
     );

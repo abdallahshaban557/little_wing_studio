@@ -145,12 +145,19 @@ void main() {
       );
       addTearDown(extVm.dispose);
 
+      // Switch to RAH '69 direct master audio source and verify HTML5 mount.
+      extVm.selectSource(extVm.sources[1]);
       expect(
         bridge.mountedAudioUrl,
         LittleWingRepository.rah1969MasterAudioUrl,
       );
 
-      // Jump to Verse 1 (scoreSec = 34.4) while video is at 36.2s, then pin anchor.
+      // Verify editorial concert-pitch chord transposition (Em -> E♭m) & next chord.
+      expect(extVm.currentShapeSymbol, 'Em');
+      expect(extVm.currentConcertChordSymbol, 'E♭m');
+      expect(extVm.nextChordSymbol, 'G');
+
+      // Jump to Verse 1 while video is at 36.2s, then pin anchor.
       extVm.jumpToSection(extVm.sections[2]);
       bridge.fakeTime = 36.2;
       extVm.pinWarpAnchorAtVideoHead();
