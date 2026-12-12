@@ -1,6 +1,6 @@
 // Little Wing Studio Web Bridge:
-// 1) YouTube IFrame Player API controller (with safe load/seek/rate/time polling)
-// 2) Local HTML5 <video> file loader (Blob URL) with synced playback controls
+// 1) YouTube IFrame Player API controller with live playerState + duration + time sync
+// 2) Local HTML5 <video> file loader (Blob URL) with identical state/time telemetry
 // 3) Warm Web Audio API Stratocaster-inspired synthesizer for note-by-note study
 (function () {
   if (window.LittleWingBridge) return;
@@ -9,7 +9,9 @@
   let ytApiLoading = false;
   let pendingInit = null;
   let ytPlayer = null;
+  let ytStateCode = -1; // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
   let htmlVideo = null;
+  let htmlVideoState = 'unstarted';
   let activeMode = 'none'; // 'youtube' | 'local' | 'none'
   let audioCtx = null;
 
@@ -43,11 +45,13 @@
       } catch (_) {}
     }
     ytPlayer = null;
+    ytStateCode = -1;
   }
 
   function mountYouTube(containerId, videoId) {
     activeMode = 'youtube';
     htmlVideo = null;
+    htmlVideoState = 'unstarted';
     ensureYouTubeApi(function () {
       const container = document.getElementById(containerId);
       if (!container) return;
@@ -72,7 +76,13 @@
         },
         events: {
           onReady: function () {
+            ytStateCode = 5;
             window.dispatchEvent(new CustomEvent('lw_yt_ready'));
+          },
+          onStateChange: function (event) {
+            if (event && typeof event.data === 'number') {
+              ytStateCode = event.data;
+            }
           },
         },
       });
@@ -94,14 +104,27 @@
     container.innerHTML = '';
     const v = document.createElement('video');
     v.src = blobUrl;
-    v.controls = false;
+    v.controls = true;
     v.playsInline = true;
     v.style.width = '100%';
     v.style.height = '100%';
     v.style.objectFit = 'contain';
     v.style.backgroundColor = '#08070a';
+    v.addEventListener('playing', function () {
+      htmlVideoState = 'playing';
+    });
+    v.addEventListener('pause', function () {
+      htmlVideoState = 'paused';
+    });
+    v.addEventListener('waiting', function () {
+      htmlVideoState = 'buffering';
+    });
+    v.addEventListener('ended', function () {
+      htmlVideoState = 'ended';
+    });
     container.appendChild(v);
     htmlVideo = v;
+    htmlVideoState = 'paused';
   }
 
   function pickLocalVideoFile(callback) {
@@ -155,19 +178,50 @@
       return typeof t === 'number' && !isNaN(t) ? t : -1;
     }
     if (activeMode === 'local' && htmlVideo) {
-      return htmlVideo.currentTime || 0;
+      return typeof htmlVideo.currentTime === 'number'
+        ? htmlVideo.currentTime
+        : 0;
     }
     return -1;
   }
 
-  function isPlaying() {
-    if (activeMode === 'youtube' && ytPlayer && ytPlayer.getPlayerState) {
-      return ytPlayer.getPlayerState() === 1;
+  function getDuration() {
+    if (activeMode === 'youtube' && ytPlayer && ytPlayer.getDuration) {
+      const d = ytPlayer.getDuration();
+      return typeof d === 'number' && !isNaN(d) && d > 0 ? d : -1;
     }
     if (activeMode === 'local' && htmlVideo) {
-      return !htmlVideo.paused && !htmlVideo.ended;
+      const d = htmlVideo.duration;
+      return typeof d === 'number' && !isNaN(d) && d > 0 ? d : -1;
     }
-    return false;
+    return -1;
+  }
+
+  function getPlayerState() {
+    if (activeMode === 'youtube') {
+      let code = ytStateCode;
+      if (ytPlayer && typeof ytPlayer.getPlayerState === 'function') {
+        try {
+          const liveCode = ytPlayer.getPlayerState();
+          if (typeof liveCode === 'number') code = liveCode;
+        } catch (_) {}
+      }
+      if (code === 1) return 'playing';
+      if (code === 2) return 'paused';
+      if (code === 3) return 'buffering';
+      if (code === 0) return 'ended';
+      return 'unstarted';
+    }
+    if (activeMode === 'local' && htmlVideo) {
+      if (htmlVideo.ended) return 'ended';
+      if (htmlVideo.paused) return 'paused';
+      return htmlVideoState === 'buffering' ? 'buffering' : 'playing';
+    }
+    return 'unstarted';
+  }
+
+  function isPlaying() {
+    return getPlayerState() === 'playing';
   }
 
   // Warm Stratocaster Neck-Pickup Web Audio Synthesizer
@@ -195,13 +249,13 @@
     const targets = targetCsv ? targetCsv.split(',').map(Number) : [];
     const techs = techCsv ? techCsv.split(',') : [];
     const now = ctx.currentTime;
-    const dur = Math.max(0.35, Math.min(durationSec || 1.2, 3.8));
+    const dur = Math.max(0.32, Math.min(durationSec || 1.0, 3.6));
 
     midis.forEach(function (midi, idx) {
       if (!midi || isNaN(midi)) return;
       const tech = techs[idx] || 'normal';
       const targetMidi = targets[idx] || midi;
-      const startTime = now + idx * 0.022; // gentle natural strum stagger
+      const startTime = now + idx * 0.018;
 
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
@@ -212,58 +266,72 @@
       const targetFreq = midiToFreq(targetMidi);
 
       if (tech === 'deadMute' || tech === 'rake') {
-        // Short woody percussive click
         osc1.type = 'triangle';
-        osc1.frequency.setValueAtTime(140 + idx * 35, startTime);
+        osc1.frequency.setValueAtTime(145 + idx * 32, startTime);
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(600, startTime);
+        filter.frequency.setValueAtTime(620, startTime);
         gain.gain.setValueAtTime(0.001, startTime);
-        gain.gain.linearRampToValueAtTime(0.08, startTime + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.065);
+        gain.gain.linearRampToValueAtTime(0.08, startTime + 0.007);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.06);
         osc1.connect(filter);
         filter.connect(gain);
         gain.connect(ctx.destination);
         osc1.start(startTime);
-        osc1.stop(startTime + 0.08);
+        osc1.stop(startTime + 0.075);
         return;
       }
 
       if (tech === 'harmonic') {
-        // Bell-like 12th-fret harmonic overtone
         osc1.type = 'sine';
         osc2.type = 'triangle';
         osc1.frequency.setValueAtTime(baseFreq * 2, startTime);
         osc2.frequency.setValueAtTime(baseFreq * 4, startTime);
       } else {
-        // Warm Stratocaster neck pickup blend
         osc1.type = 'triangle';
         osc2.type = 'sawtooth';
         osc1.frequency.setValueAtTime(baseFreq, startTime);
         osc2.frequency.setValueAtTime(baseFreq * 1.0018, startTime);
       }
 
-      // Expressive pitch curves for bends, slides, hammer-ons, pull-offs
       if (
         tech === 'bendHalf' ||
         tech === 'bendFull' ||
         tech === 'bendOneHalf'
       ) {
-        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + 0.24);
-        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + 0.24);
+        osc1.frequency.exponentialRampToValueAtTime(
+          targetFreq,
+          startTime + Math.min(0.24, dur * 0.4)
+        );
+        osc2.frequency.exponentialRampToValueAtTime(
+          targetFreq * 1.0018,
+          startTime + Math.min(0.24, dur * 0.4)
+        );
       } else if (tech === 'preBendRelease') {
         osc1.frequency.setValueAtTime(targetFreq, startTime);
         osc2.frequency.setValueAtTime(targetFreq * 1.0018, startTime);
-        osc1.frequency.exponentialRampToValueAtTime(baseFreq, startTime + 0.34);
-        osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.0018, startTime + 0.34);
+        osc1.frequency.exponentialRampToValueAtTime(
+          baseFreq,
+          startTime + Math.min(0.32, dur * 0.55)
+        );
+        osc2.frequency.exponentialRampToValueAtTime(
+          baseFreq * 1.0018,
+          startTime + Math.min(0.32, dur * 0.55)
+        );
       } else if (tech === 'slideUp' || tech === 'slideDown') {
-        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + 0.16);
-        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + 0.16);
+        osc1.frequency.exponentialRampToValueAtTime(
+          targetFreq,
+          startTime + Math.min(0.16, dur * 0.35)
+        );
+        osc2.frequency.exponentialRampToValueAtTime(
+          targetFreq * 1.0018,
+          startTime + Math.min(0.16, dur * 0.35)
+        );
       } else if (tech === 'hammerOn' || tech === 'pullOff') {
-        osc1.frequency.setValueAtTime(targetFreq, startTime + 0.12);
-        osc2.frequency.setValueAtTime(targetFreq * 1.0018, startTime + 0.12);
+        const slurAt = startTime + Math.min(0.14, dur * 0.38);
+        osc1.frequency.setValueAtTime(targetFreq, slurAt);
+        osc2.frequency.setValueAtTime(targetFreq * 1.0018, slurAt);
       }
 
-      // Subtle warm vibrato on held notes & bends
       if (
         tech === 'vibrato' ||
         tech === 'bendFull' ||
@@ -272,18 +340,20 @@
         const lfo = ctx.createOscillator();
         const lfoGain = ctx.createGain();
         lfo.frequency.setValueAtTime(5.6, startTime);
-        lfoGain.gain.setValueAtTime(baseFreq * 0.012, startTime + 0.25);
+        lfoGain.gain.setValueAtTime(baseFreq * 0.012, startTime + 0.2);
         lfo.connect(lfoGain);
         lfoGain.connect(osc1.frequency);
         lfoGain.connect(osc2.frequency);
-        lfo.start(startTime + 0.22);
+        lfo.start(startTime + 0.18);
         lfo.stop(startTime + dur);
       }
 
-      // Low-pass filter envelope simulates plucked string warmth
       filter.type = 'lowpass';
       filter.Q.setValueAtTime(1.4, startTime);
-      filter.frequency.setValueAtTime(tech === 'harmonic' ? 5200 : 2800, startTime);
+      filter.frequency.setValueAtTime(
+        tech === 'harmonic' ? 5200 : 2800,
+        startTime
+      );
       filter.frequency.exponentialRampToValueAtTime(950, startTime + dur * 0.75);
 
       const peak = Math.min(0.14, 0.24 / Math.max(1, midis.length));
@@ -291,8 +361,8 @@
       osc2Gain.gain.setValueAtTime(tech === 'harmonic' ? 0.18 : 0.28, startTime);
 
       gain.gain.setValueAtTime(0.0008, startTime);
-      gain.gain.linearRampToValueAtTime(peak, startTime + 0.014);
-      gain.gain.exponentialRampToValueAtTime(peak * 0.45, startTime + 0.25);
+      gain.gain.linearRampToValueAtTime(peak, startTime + 0.012);
+      gain.gain.exponentialRampToValueAtTime(peak * 0.45, startTime + 0.22);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
 
       osc1.connect(filter);
@@ -318,6 +388,8 @@
     seekTo: seekTo,
     setPlaybackRate: setPlaybackRate,
     getCurrentTime: getCurrentTime,
+    getDuration: getDuration,
+    getPlayerState: getPlayerState,
     isPlaying: isPlaying,
     playGuitarNotes: playGuitarNotes,
   };

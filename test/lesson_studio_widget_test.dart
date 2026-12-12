@@ -23,16 +23,16 @@ void main() {
       expect(find.text('SYNCED STRATOCASTER FRETBOARD'), findsOneWidget);
       expect(find.text('SYNCED NOTE-BY-NOTE TABLATURE'), findsOneWidget);
 
-      // Active initial event headline visible in overlay & inspector
-      expect(find.text('Percussive Rake → 12th-Fret Slide Down'), findsWidgets);
+      // Initial atomic event 1 visible in overlay & inspector
+      expect(find.text('Percussive Muted Rake Setup'), findsWidgets);
 
       // Step to next note via transport Next button
       await tester.tap(find.byIcon(Icons.skip_next_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('Open Eb Fundamental Bloom'), findsWidgets);
+      expect(find.text('12th-Fret Upstroke Slide Down (12\\)'), findsWidgets);
 
-      // Switch to Chapters tab and verify Intro + Solo chapters
-      await tester.tap(find.text('Chapters (5)'));
+      // Switch to Chapters tab and verify all 6 chapters including Solo II Coda
+      await tester.tap(find.text('Chapters (6)'));
       await tester.pumpAndSettle();
       expect(find.text('Intro I: Rake & Triad Motif'), findsOneWidget);
 
@@ -41,11 +41,11 @@ void main() {
         matching: find.byType(Scrollable),
       );
       await tester.scrollUntilVisible(
-        find.text("Royal Albert Hall '69 Solo"),
+        find.text("RAH '69 Solo II & Em9 Coda"),
         220,
         scrollable: chapterScrollable,
       );
-      expect(find.text("Royal Albert Hall '69 Solo"), findsOneWidget);
+      expect(find.text("RAH '69 Solo II & Em9 Coda"), findsOneWidget);
     },
   );
 }

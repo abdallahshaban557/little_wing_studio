@@ -1,5 +1,6 @@
-/// MVVM ViewModel coordinating the live video/stage clock, A-B loop engine,
-/// synced fretboard/tablature selection, and note-by-note Web Audio auditioning.
+/// MVVM ViewModel coordinating the live video/stage clock, 60fps YouTube time
+/// interpolation, A-B loop engine, synced fretboard/tablature selection, and
+/// note-by-note Web Audio auditioning.
 library;
 
 import 'dart:async';
@@ -25,8 +26,6 @@ class LessonStudioViewModel extends ChangeNotifier {
     _sections = _repository.getSections();
     _events = _repository.getTabEvents();
 
-    // Default to Royal Albert Hall YouTube on Web, or Interactive Stage on
-    // platforms without an embedded browser video bridge.
     final initialSource = _videoBridge.supportsEmbeddedVideo
         ? _sources.first
         : _sources.last;
@@ -36,12 +35,16 @@ class LessonStudioViewModel extends ChangeNotifier {
       positionSec: 0.0,
       totalDurationSec: LittleWingRepository.totalDurationSec,
       syncOffsetSec: initialSource.defaultSyncOffsetSec,
-      // Auto-mute synth when watching live YouTube audio so they don't clash;
-      // enable synth automatically in Interactive Stage mode.
       synthAudioEnabled: initialSource.mode == PerformanceMode.interactiveStage,
       activeEventIndex: 0,
       selectedSectionId: _sections.first.id,
     );
+
+    // Keep a continuous watcher active when embedded video is available so
+    // native YouTube Play / Pause / Scrub controls stay locked to Flutter.
+    if (_videoBridge.supportsEmbeddedVideo) {
+      _startClock();
+    }
   }
 
   final LittleWingRepository _repository;
@@ -57,14 +60,27 @@ class LessonStudioViewModel extends ChangeNotifier {
   DateTime? _lastTickAt;
   String? _lastAuditionedEventId;
 
+  // Sub-tick interpolation anchor for YouTube's ~200ms getCurrentTime() steps.
+  double? _lastRawMediaTime;
+  DateTime? _lastRawMediaAnchorAt;
+  DateTime? _suppressExternalOverrideUntil;
+
+  // Optional momentarily highlighted note from inspector/fretboard clicks.
+  GuitarNote? _highlightedNote;
+  Timer? _highlightClearTimer;
+
   VideoBridgeService get videoBridge => _videoBridge;
   StudioPlaybackState get state => _state;
   List<PerformanceSource> get sources => _sources;
   List<SongSection> get sections => _sections;
   List<TabEvent> get events => _events;
+  GuitarNote? get highlightedNote => _highlightedNote;
 
   TabEvent get activeEvent =>
       _events[_state.activeEventIndex.clamp(0, _events.length - 1)];
+
+  TabEvent? get previousEvent =>
+      _state.activeEventIndex > 0 ? _events[_state.activeEventIndex - 1] : null;
 
   TabEvent? get upcomingEvent => _state.activeEventIndex + 1 < _events.length
       ? _events[_state.activeEventIndex + 1]
@@ -87,6 +103,10 @@ class LessonStudioViewModel extends ChangeNotifier {
     );
   }
 
+  bool get isUsingExternalVideo =>
+      _videoBridge.supportsEmbeddedVideo &&
+      _state.activeSource.mode != PerformanceMode.interactiveStage;
+
   void togglePlayPause() {
     if (_state.isPlaying) {
       pause();
@@ -100,7 +120,10 @@ class LessonStudioViewModel extends ChangeNotifier {
     _lastTickAt = DateTime.now();
     _state = _state.copyWith(isPlaying: true);
 
-    if (_usesExternalVideo) {
+    if (isUsingExternalVideo) {
+      _suppressExternalOverrideUntil = DateTime.now().add(
+        const Duration(milliseconds: 650),
+      );
       _videoBridge.setPlaybackRate(_state.playbackRate);
       _videoBridge.seekTo(_mediaTimeForSongTime(_state.positionSec));
       _videoBridge.play();
@@ -114,13 +137,19 @@ class LessonStudioViewModel extends ChangeNotifier {
 
   void pause() {
     if (!_state.isPlaying) return;
-    _clockTimer?.cancel();
-    _clockTimer = null;
     _lastTickAt = null;
+    _lastRawMediaTime = null;
+    _lastRawMediaAnchorAt = null;
     _state = _state.copyWith(isPlaying: false);
 
-    if (_usesExternalVideo) {
+    if (isUsingExternalVideo) {
+      _suppressExternalOverrideUntil = DateTime.now().add(
+        const Duration(milliseconds: 450),
+      );
       _videoBridge.pause();
+    } else {
+      _clockTimer?.cancel();
+      _clockTimer = null;
     }
     notifyListeners();
   }
@@ -136,8 +165,14 @@ class LessonStudioViewModel extends ChangeNotifier {
       selectedSectionId: nextSectionId,
     );
 
-    if (_usesExternalVideo) {
-      _videoBridge.seekTo(_mediaTimeForSongTime(clamped));
+    if (isUsingExternalVideo) {
+      final mediaTarget = _mediaTimeForSongTime(clamped);
+      _lastRawMediaTime = mediaTarget;
+      _lastRawMediaAnchorAt = DateTime.now();
+      _suppressExternalOverrideUntil = DateTime.now().add(
+        const Duration(milliseconds: 500),
+      );
+      _videoBridge.seekTo(mediaTarget);
     }
 
     if (audition && _state.synthAudioEnabled) {
@@ -155,7 +190,7 @@ class LessonStudioViewModel extends ChangeNotifier {
     if (_events.isEmpty) return;
     final safeIndex = index.clamp(0, _events.length - 1);
     final target = _events[safeIndex];
-    seekTo(target.startSec + 0.01, audition: audition);
+    seekTo(target.startSec + 0.005, audition: audition);
   }
 
   void stepNextEvent() {
@@ -171,7 +206,7 @@ class LessonStudioViewModel extends ChangeNotifier {
   }
 
   void jumpToSection(SongSection section) {
-    seekTo(section.startSec + 0.01, audition: !_state.isPlaying);
+    seekTo(section.startSec + 0.005, audition: !_state.isPlaying);
   }
 
   void loopSection(SongSection section) {
@@ -180,22 +215,45 @@ class LessonStudioViewModel extends ChangeNotifier {
       loopStartSec: section.startSec,
       loopEndSec: section.endSec,
     );
-    seekTo(section.startSec + 0.01, audition: false);
+    seekTo(section.startSec + 0.005, audition: false);
   }
 
   void setPlaybackRate(double rate) {
     final clamped = rate.clamp(0.25, 1.5);
     _state = _state.copyWith(playbackRate: clamped);
-    if (_usesExternalVideo) {
+    if (isUsingExternalVideo) {
       _videoBridge.setPlaybackRate(clamped);
     }
     notifyListeners();
   }
 
   void setSyncOffset(double offsetSec) {
-    final clamped = offsetSec.clamp(-5.0, 5.0);
+    final clamped = offsetSec.clamp(-15.0, 15.0);
     _state = _state.copyWith(syncOffsetSec: clamped);
+    // Immediately re-evaluate active event if external video has a timestamp.
+    if (isUsingExternalVideo) {
+      final raw = _videoBridge.getCurrentTime();
+      if (raw != null && raw >= 0) {
+        final nextPos = (raw + clamped).clamp(0.0, _state.totalDurationSec);
+        final nextIdx = _findEventIndexForTime(nextPos);
+        _state = _state.copyWith(
+          positionSec: nextPos,
+          activeEventIndex: nextIdx,
+          selectedSectionId: _events[nextIdx].sectionId,
+        );
+      }
+    }
     notifyListeners();
+  }
+
+  /// Locks the currently selected event's start timestamp directly to the
+  /// external video's live playback head so any upload aligns frame-for-frame.
+  void lockActiveEventToVideoHead() {
+    if (!isUsingExternalVideo) return;
+    final raw = _videoBridge.getCurrentTime();
+    if (raw == null || raw < 0) return;
+    final neededOffset = activeEvent.startSec - raw;
+    setSyncOffset(neededOffset);
   }
 
   void toggleLoop() {
@@ -285,11 +343,16 @@ class LessonStudioViewModel extends ChangeNotifier {
 
   void selectSource(PerformanceSource source) {
     pause();
+    _lastRawMediaTime = null;
+    _lastRawMediaAnchorAt = null;
     _state = _state.copyWith(
       activeSource: source,
       syncOffsetSec: source.defaultSyncOffsetSec,
       synthAudioEnabled: source.mode == PerformanceMode.interactiveStage,
     );
+    if (isUsingExternalVideo) {
+      _startClock();
+    }
     notifyListeners();
   }
 
@@ -303,7 +366,7 @@ class LessonStudioViewModel extends ChangeNotifier {
       mode: PerformanceMode.youtubeLive,
       youtubeVideoId: id,
       defaultSyncOffsetSec: 0.0,
-      description: 'User-loaded YouTube performance. Use the Sync Offset slider to align annotations frame-for-frame.',
+      description: 'User-loaded YouTube performance. Use Lock Sync or Sync Offset to align annotations frame-for-frame.',
     );
     selectSource(custom);
   }
@@ -324,68 +387,59 @@ class LessonStudioViewModel extends ChangeNotifier {
   }
 
   void auditionNote(GuitarNote note) {
-    _synthService.playNotes([note], durationSec: 1.4);
+    _highlightedNote = note;
+    _highlightClearTimer?.cancel();
+    _highlightClearTimer = Timer(const Duration(milliseconds: 900), () {
+      _highlightedNote = null;
+      notifyListeners();
+    });
+    _synthService.playNotes([note], durationSec: 1.3);
+    notifyListeners();
   }
 
   void auditionCurrentEvent() {
     _synthService.playNotes(
       activeEvent.notes,
-      durationSec: activeEvent.durationSec.clamp(0.8, 2.5),
+      durationSec: activeEvent.durationSec.clamp(0.7, 2.2),
     );
   }
-
-  bool get _usesExternalVideo =>
-      _videoBridge.supportsEmbeddedVideo &&
-      _state.activeSource.mode != PerformanceMode.interactiveStage;
 
   double _mediaTimeForSongTime(double songSec) =>
       (songSec - _state.syncOffsetSec).clamp(0.0, _state.totalDurationSec + 30);
 
   void _startClock() {
-    _clockTimer?.cancel();
+    if (_clockTimer != null && _clockTimer!.isActive) return;
     _clockTimer = Timer.periodic(
-      const Duration(milliseconds: 33),
+      const Duration(milliseconds: 25),
       (_) => _onClockTick(),
     );
   }
 
   void _onClockTick() {
+    final now = DateTime.now();
+
+    if (isUsingExternalVideo) {
+      _syncFromExternalVideo(now);
+      return;
+    }
+
     if (!_state.isPlaying) return;
 
-    final now = DateTime.now();
     final dt = _lastTickAt == null
-        ? 0.033
+        ? 0.025
         : (now.difference(_lastTickAt!).inMicroseconds / 1e6).clamp(0.0, 0.25);
     _lastTickAt = now;
 
-    double nextPos;
-    if (_usesExternalVideo && _videoBridge.isMediaPlaying) {
-      final mediaTime = _videoBridge.getCurrentTime();
-      if (mediaTime != null && mediaTime >= 0) {
-        nextPos = (mediaTime + _state.syncOffsetSec).clamp(
-          0.0,
-          _state.totalDurationSec,
-        );
-      } else {
-        nextPos = _state.positionSec + dt * _state.playbackRate;
-      }
-    } else {
-      nextPos = _state.positionSec + dt * _state.playbackRate;
-    }
+    var nextPos = _state.positionSec + dt * _state.playbackRate;
 
-    // Handle A-B loop wraparound
     if (_state.loopEnabled &&
         _state.loopStartSec != null &&
         _state.loopEndSec != null &&
         nextPos >= _state.loopEndSec!) {
       nextPos = _state.loopStartSec!;
       _lastAuditionedEventId = null;
-      if (_usesExternalVideo) {
-        _videoBridge.seekTo(_mediaTimeForSongTime(nextPos));
-      }
     }
 
-    // Handle end of masterclass
     if (nextPos >= _state.totalDurationSec) {
       _state = _state.copyWith(
         positionSec: _state.totalDurationSec,
@@ -393,9 +447,6 @@ class LessonStudioViewModel extends ChangeNotifier {
       );
       _clockTimer?.cancel();
       _clockTimer = null;
-      if (_usesExternalVideo) {
-        _videoBridge.pause();
-      }
       notifyListeners();
       return;
     }
@@ -415,19 +466,114 @@ class LessonStudioViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _syncFromExternalVideo(DateTime now) {
+    final mediaState = _videoBridge.mediaState;
+    final rawTime = _videoBridge.getCurrentTime();
+    final suppressed =
+        _suppressExternalOverrideUntil != null &&
+        now.isBefore(_suppressExternalOverrideUntil!);
+
+    // Never advance the fretboard/tab clock while YouTube is still buffering!
+    if (mediaState == ExternalMediaState.buffering) {
+      return;
+    }
+
+    // Mirror user clicks directly inside the YouTube iframe (Play / Pause / End).
+    if (!suppressed) {
+      if (mediaState == ExternalMediaState.playing && !_state.isPlaying) {
+        _state = _state.copyWith(isPlaying: true);
+      } else if ((mediaState == ExternalMediaState.paused ||
+              mediaState == ExternalMediaState.ended) &&
+          _state.isPlaying) {
+        _state = _state.copyWith(isPlaying: false);
+        notifyListeners();
+        return;
+      }
+    }
+
+    if (rawTime == null || rawTime < 0) return;
+
+    // Smoothly interpolate between YouTube's ~150-250ms getCurrentTime() updates.
+    double smoothMediaTime = rawTime;
+    if (mediaState == ExternalMediaState.playing) {
+      if (_lastRawMediaTime == null ||
+          (rawTime - _lastRawMediaTime!).abs() > 0.005) {
+        _lastRawMediaTime = rawTime;
+        _lastRawMediaAnchorAt = now;
+        smoothMediaTime = rawTime;
+      } else if (_lastRawMediaAnchorAt != null) {
+        final sinceAnchor =
+            now.difference(_lastRawMediaAnchorAt!).inMicroseconds / 1e6;
+        smoothMediaTime =
+            rawTime + (sinceAnchor * _state.playbackRate).clamp(0.0, 0.25);
+      }
+    } else {
+      _lastRawMediaTime = rawTime;
+      _lastRawMediaAnchorAt = now;
+    }
+
+    var nextPos = (smoothMediaTime + _state.syncOffsetSec).clamp(
+      0.0,
+      _state.totalDurationSec,
+    );
+
+    // Enforce A-B loop on external video
+    if (_state.isPlaying &&
+        _state.loopEnabled &&
+        _state.loopStartSec != null &&
+        _state.loopEndSec != null &&
+        nextPos >= _state.loopEndSec!) {
+      nextPos = _state.loopStartSec!;
+      _lastAuditionedEventId = null;
+      final mediaTarget = _mediaTimeForSongTime(nextPos);
+      _lastRawMediaTime = mediaTarget;
+      _lastRawMediaAnchorAt = now;
+      _videoBridge.seekTo(mediaTarget);
+    }
+
+    // Only emit UI updates if playhead moved noticeably or user scrubbed iframe.
+    if ((nextPos - _state.positionSec).abs() < 0.008 &&
+        mediaState != ExternalMediaState.playing) {
+      return;
+    }
+
+    final nextIndex = _findEventIndexForTime(nextPos);
+    final nextEvent = _events[nextIndex];
+    _state = _state.copyWith(
+      positionSec: nextPos,
+      activeEventIndex: nextIndex,
+      selectedSectionId: nextEvent.sectionId,
+    );
+
+    if (_state.isPlaying && _state.synthAudioEnabled) {
+      _auditionEventIfNew(nextEvent);
+    }
+
+    notifyListeners();
+  }
+
   void _auditionEventIfNew(TabEvent event) {
     if (_lastAuditionedEventId == event.id) return;
     _lastAuditionedEventId = event.id;
     _synthService.playNotes(
       event.notes,
-      durationSec: (event.durationSec / _state.playbackRate).clamp(0.5, 3.0),
+      durationSec: (event.durationSec / _state.playbackRate).clamp(0.45, 2.8),
     );
   }
 
   int _findEventIndexForTime(double seconds) {
-    for (var i = 0; i < _events.length; i++) {
-      if (_events[i].containsTime(seconds)) {
-        return i;
+    // Binary search for fast O(log N) lookup across dense beat-by-beat events.
+    var lo = 0;
+    var hi = _events.length - 1;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      final ev = _events[mid];
+      if (seconds < ev.startSec) {
+        hi = mid - 1;
+      } else if (seconds >= ev.endSec) {
+        lo = mid + 1;
+      } else {
+        return mid;
       }
     }
     if (seconds < _events.first.startSec) return 0;
@@ -437,6 +583,7 @@ class LessonStudioViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _highlightClearTimer?.cancel();
     super.dispose();
   }
 }

@@ -4,21 +4,20 @@
 /// Renders:
 /// - Authentic 6-string gauge, rosewood grain, pearl inlays, and bone nut
 /// - Active neck-position spotlight and optional scale ghost overlay
+/// - Sustained bass/pedal ring indicators ("HOLD") for thumb-over voicings
 /// - Upcoming "read-ahead" ghost note rings
-/// - Color-coded active notes (Thumb-over bass, bends, slides, H/P, harmonics)
-/// - Expressive vector overlays for bends, slides, and slurs
-/// - Tap-to-audition on any fret/string position
+/// - Live animated articulation pulses for hammer-ons, pull-offs, slides, and bends
+/// - Cross-widget highlight halo when auditioning individual notes
 library;
 
 import 'dart:math' as math;
-
-import 'package:material_ui/material_ui.dart';
 
 import 'package:little_wing_studio/domain/models/guitar_note.dart';
 import 'package:little_wing_studio/domain/models/playback_state.dart';
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
+import 'package:material_ui/material_ui.dart';
 
 class InteractiveFretboard extends StatelessWidget {
   const InteractiveFretboard({super.key, required this.viewModel});
@@ -151,22 +150,25 @@ class InteractiveFretboard extends StatelessWidget {
 
           const SizedBox(height: 10),
 
-          // Interactive Fretboard Canvas (horizontally scrollable on narrow screens)
+          // Interactive Fretboard Canvas
           LayoutBuilder(
             builder: (context, constraints) {
               final boardWidth = math.max(constraints.maxWidth, 880.0);
               final board = GestureDetector(
                 onTapUp: (details) => _handleFretboardTap(
                   details.localPosition,
-                  Size(boardWidth, 162),
+                  Size(boardWidth, 166),
                 ),
                 child: SizedBox(
                   width: boardWidth,
-                  height: 162,
+                  height: 166,
                   child: CustomPaint(
                     painter: _StratFretboardPainter(
                       event: event,
                       upcomingEvent: state.showUpcomingGhost ? upcoming : null,
+                      eventProgress: viewModel.activeEventProgress,
+                      isPlaying: state.isPlaying,
+                      highlightedNote: viewModel.highlightedNote,
                       showScaleGhost: state.showScaleGhost,
                       labelMode: state.fretLabelMode,
                       useConcertPitchLabels: state.useConcertPitchLabels,
@@ -191,10 +193,10 @@ class InteractiveFretboard extends StatelessWidget {
           const SizedBox(height: 6),
 
           // Compact Legend Strip
-          Wrap(
+          const Wrap(
             spacing: 14,
             runSpacing: 4,
-            children: const [
+            children: [
               _LegendDot(
                 color: StudioColors.overdriveCrimson,
                 label: 'Thumb Bass (T) / Bends',
@@ -205,7 +207,7 @@ class InteractiveFretboard extends StatelessWidget {
               ),
               _LegendDot(
                 color: StudioColors.amberGlow,
-                label: 'Slides & Triad Notes',
+                label: 'Slides, Triad & Ringing Hold',
               ),
               _LegendDot(
                 color: StudioColors.harmonicViolet,
@@ -225,7 +227,7 @@ class InteractiveFretboard extends StatelessWidget {
   void _handleFretboardTap(Offset pos, Size size) {
     const leftPad = 42.0;
     const rightPad = 14.0;
-    const topPad = 18.0;
+    const topPad = 20.0;
     const bottomPad = 24.0;
 
     final neckW = size.width - leftPad - rightPad;
@@ -250,6 +252,9 @@ class _StratFretboardPainter extends CustomPainter {
   _StratFretboardPainter({
     required this.event,
     required this.upcomingEvent,
+    required this.eventProgress,
+    required this.isPlaying,
+    required this.highlightedNote,
     required this.showScaleGhost,
     required this.labelMode,
     required this.useConcertPitchLabels,
@@ -258,6 +263,9 @@ class _StratFretboardPainter extends CustomPainter {
 
   final TabEvent event;
   final TabEvent? upcomingEvent;
+  final double eventProgress;
+  final bool isPlaying;
+  final GuitarNote? highlightedNote;
   final bool showScaleGhost;
   final FretLabelMode labelMode;
   final bool useConcertPitchLabels;
@@ -271,7 +279,7 @@ class _StratFretboardPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const leftPad = 42.0;
     const rightPad = 14.0;
-    const topPad = 18.0;
+    const topPad = 20.0;
     const bottomPad = 24.0;
 
     final neckRect = Rect.fromLTWH(
@@ -311,20 +319,20 @@ class _StratFretboardPainter extends CustomPainter {
         spanRight,
         neckRect.bottom,
       );
-      final spotPaint = Paint()
-        ..color = StudioColors.amberGold.withValues(alpha: 0.09);
-      canvas.drawRect(spotlightRect, spotPaint);
+      canvas.drawRect(
+        spotlightRect,
+        Paint()..color = StudioColors.amberGold.withValues(alpha: 0.09),
+      );
     }
 
     // 3. Bone Nut
-    final nutPaint = Paint()
-      ..color = StudioColors.nutBone
-      ..strokeWidth = 5.0
-      ..strokeCap = StrokeCap.butt;
     canvas.drawLine(
       Offset(neckRect.left, neckRect.top),
       Offset(neckRect.left, neckRect.bottom),
-      nutPaint,
+      Paint()
+        ..color = StudioColors.nutBone
+        ..strokeWidth = 5.0
+        ..strokeCap = StrokeCap.butt,
     );
 
     // 4. Fret Wires + Fret Numbers + Mother-of-Pearl Inlays
@@ -357,7 +365,6 @@ class _StratFretboardPainter extends CustomPainter {
         );
       }
 
-      // Fret numbers along bottom rail
       final isLandmark = _singleInlays.contains(f) || f == 12 || f == 1;
       _drawText(
         canvas,
@@ -371,17 +378,23 @@ class _StratFretboardPainter extends CustomPainter {
 
     // 5. Six Gauged Strings + Left-Side Tuning Labels
     final activeStringSet = event.notes.map((n) => n.stringNumber).toSet();
+    final sustainedStringSet = event.sustainedNotes
+        .map((n) => n.stringNumber)
+        .toSet();
     for (var s = 0; s < 6; s++) {
       final y = neckRect.top + s * stringSpacing;
       final stringNum = s + 1;
       final isStruck = activeStringSet.contains(stringNum);
+      final isSustained = sustainedStringSet.contains(stringNum);
       final gauge = 0.8 + s * 0.34;
 
       final stringPaint = Paint()
         ..color = isStruck
-            ? StudioColors.amberGlow.withValues(alpha: 0.85)
+            ? StudioColors.amberGlow.withValues(alpha: 0.9)
+            : isSustained
+            ? StudioColors.amberGold.withValues(alpha: 0.55)
             : StudioColors.ivory.withValues(alpha: 0.32)
-        ..strokeWidth = isStruck ? gauge + 0.6 : gauge;
+        ..strokeWidth = isStruck ? gauge + 0.7 : gauge;
 
       canvas.drawLine(
         Offset(neckRect.left - 4, y),
@@ -389,12 +402,15 @@ class _StratFretboardPainter extends CustomPainter {
         stringPaint,
       );
 
-      // Tuning label on far left
       _drawText(
         canvas,
         stringLabels[s],
         Offset(16, y),
-        color: isStruck ? StudioColors.amberGlow : StudioColors.parchment,
+        color: isStruck
+            ? StudioColors.amberGlow
+            : isSustained
+            ? StudioColors.amberGold
+            : StudioColors.parchment,
         fontSize: 11,
         fontWeight: isStruck ? FontWeight.w800 : FontWeight.w600,
         mono: true,
@@ -407,7 +423,7 @@ class _StratFretboardPainter extends CustomPainter {
       final ghostPaint = Paint()
         ..color = StudioColors.harmonicViolet.withValues(alpha: 0.24);
       final rootGhostPaint = Paint()
-        ..color = StudioColors.amberGold.withValues(alpha: 0.26);
+        ..color = StudioColors.amberGold.withValues(alpha: 0.28);
 
       for (var s = 0; s < 6; s++) {
         final y = neckRect.top + s * stringSpacing;
@@ -428,19 +444,71 @@ class _StratFretboardPainter extends CustomPainter {
     // 7. Upcoming "Read-Ahead" Ghost Notes
     if (upcomingEvent != null) {
       final upcomingPaint = Paint()
-        ..color = StudioColors.valveCyan.withValues(alpha: 0.42)
+        ..color = StudioColors.valveCyan.withValues(alpha: 0.38)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5;
+        ..strokeWidth = 1.4;
 
       for (final n in upcomingEvent!.notes) {
-        if (n.technique == GuitarTechnique.deadMute) continue;
+        if (n.technique == GuitarTechnique.deadMute ||
+            n.technique == GuitarTechnique.rake) {
+          continue;
+        }
         final cx = _fretCenterX(neckRect, fretW, n.fret);
         final cy = neckRect.top + (n.stringNumber - 1) * stringSpacing;
         canvas.drawCircle(Offset(cx, cy), 9.5, upcomingPaint);
       }
     }
 
-    // 8. Articulation Vector Trails (Slides, Hammer-Ons, Pull-Offs, Bends)
+    // 8. Sustained Ringing Bass / Pedal Notes from Previous Beat ("HOLD")
+    for (final sNote in event.sustainedNotes) {
+      if (activeStringSet.contains(sNote.stringNumber)) continue;
+      final cx = _fretCenterX(neckRect, fretW, sNote.fret);
+      final cy = neckRect.top + (sNote.stringNumber - 1) * stringSpacing;
+      final holdColor = sNote.finger == FretFinger.thumb
+          ? StudioColors.overdriveCrimson
+          : StudioColors.amberGold;
+
+      canvas.drawCircle(
+        Offset(cx, cy),
+        10.0,
+        Paint()..color = holdColor.withValues(alpha: 0.22),
+      );
+      canvas.drawCircle(
+        Offset(cx, cy),
+        10.0,
+        Paint()
+          ..color = holdColor.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+      _drawText(
+        canvas,
+        _nodeLabelFor(sNote),
+        Offset(cx, cy),
+        color: holdColor,
+        fontSize: 9.5,
+        fontWeight: FontWeight.w800,
+        mono: true,
+      );
+      if (sNote.stringNumber == 6) {
+        _drawText(
+          canvas,
+          'HOLD',
+          Offset(cx, neckRect.bottom + 21),
+          color: holdColor.withValues(alpha: 0.85),
+          fontSize: 7.5,
+          fontWeight: FontWeight.w800,
+        );
+      }
+    }
+
+    // 9. Animated Articulation Vectors (Slides, Hammer-Ons, Pull-Offs, Bends)
+    // Slur/slide transition factor ramps from 0 -> 1 across middle of the event
+    // so the guitarist literally watches start fret -> destination fret land!
+    final slurPhase = isPlaying
+        ? ((eventProgress - 0.15) / 0.55).clamp(0.0, 1.0)
+        : 0.65;
+
     for (final n in event.notes) {
       final startX = _fretCenterX(neckRect, fretW, n.fret);
       final startY = neckRect.top + (n.stringNumber - 1) * stringSpacing;
@@ -449,35 +517,45 @@ class _StratFretboardPainter extends CustomPainter {
         isAccent: n.isAccent,
       );
 
-      if (n.targetFret != null &&
+      final isSlurOrSlide =
+          n.targetFret != null &&
+          n.targetFret != n.fret &&
           (n.technique == GuitarTechnique.hammerOn ||
               n.technique == GuitarTechnique.pullOff ||
               n.technique == GuitarTechnique.slideUp ||
-              n.technique == GuitarTechnique.slideDown)) {
+              n.technique == GuitarTechnique.slideDown);
+
+      if (isSlurOrSlide) {
         final destX = _fretCenterX(neckRect, fretW, n.targetFret!);
         final arcPaint = Paint()
-          ..color = color.withValues(alpha: 0.85)
+          ..color = color.withValues(alpha: 0.88)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0;
+          ..strokeWidth = 2.1;
 
+        Offset travelerPos;
         if (n.technique == GuitarTechnique.hammerOn ||
             n.technique == GuitarTechnique.pullOff) {
+          final ctrlX = (startX + destX) / 2;
+          final ctrlY = startY - 22;
           final path = Path()
             ..moveTo(startX, startY - 9)
-            ..quadraticBezierTo(
-              (startX + destX) / 2,
-              startY - 22,
-              destX,
-              startY - 9,
-            );
+            ..quadraticBezierTo(ctrlX, ctrlY, destX, startY - 9);
           canvas.drawPath(path, arcPaint);
           _drawText(
             canvas,
             n.technique == GuitarTechnique.hammerOn ? 'H' : 'P',
-            Offset((startX + destX) / 2, startY - 22),
+            Offset(ctrlX, ctrlY - 2),
             color: color,
             fontSize: 9,
             fontWeight: FontWeight.w800,
+          );
+          final t = slurPhase;
+          final inv = 1.0 - t;
+          travelerPos = Offset(
+            inv * inv * startX + 2 * inv * t * ctrlX + t * t * destX,
+            inv * inv * (startY - 9) +
+                2 * inv * t * ctrlY +
+                t * t * (startY - 9),
           );
         } else {
           canvas.drawLine(
@@ -485,23 +563,58 @@ class _StratFretboardPainter extends CustomPainter {
             Offset(destX, startY),
             arcPaint,
           );
+          travelerPos = Offset(startX + (destX - startX) * slurPhase, startY);
         }
 
-        // Destination target ring
+        // Animated glowing traveler bead moving start -> target in sync!
+        if (slurPhase > 0.02 && slurPhase < 0.98) {
+          canvas.drawCircle(
+            travelerPos,
+            4.5,
+            Paint()..color = StudioColors.ivory,
+          );
+        }
+
+        // Labeled destination fret node that illuminates when the slur lands!
+        final targetLit = slurPhase >= 0.55;
+        final destNote = GuitarNote(
+          stringNumber: n.stringNumber,
+          fret: n.targetFret!,
+          finger: n.finger,
+          intervalLabel: n.intervalLabel,
+        );
+        if (targetLit) {
+          canvas.drawCircle(
+            Offset(destX, startY),
+            13.5,
+            Paint()
+              ..color = color.withValues(alpha: 0.30)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+          );
+        }
         canvas.drawCircle(
           Offset(destX, startY),
-          7.5,
+          targetLit ? 10.0 : 8.5,
           Paint()
-            ..color = color.withValues(alpha: 0.28)
+            ..color = targetLit ? color : color.withValues(alpha: 0.28)
             ..style = PaintingStyle.fill,
         );
         canvas.drawCircle(
           Offset(destX, startY),
-          7.5,
+          targetLit ? 10.0 : 8.5,
           Paint()
-            ..color = color
+            ..color = targetLit ? StudioColors.ivory : color
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6,
+            ..strokeWidth = 1.5,
+        );
+        _drawText(
+          canvas,
+          _destLabelFor(destNote),
+          Offset(destX, startY),
+          color: targetLit ? StudioColors.obsidian : color,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w900,
+          mono: true,
         );
       }
 
@@ -509,28 +622,54 @@ class _StratFretboardPainter extends CustomPainter {
           n.technique == GuitarTechnique.bendFull ||
           n.technique == GuitarTechnique.bendOneHalf ||
           n.technique == GuitarTechnique.preBendRelease) {
+        final bendReach = isPlaying
+            ? (n.technique == GuitarTechnique.preBendRelease
+                  ? (1.0 - eventProgress * 0.7).clamp(0.3, 1.0)
+                  : (0.35 + eventProgress * 0.65).clamp(0.35, 1.0))
+            : 1.0;
+
         final bendPaint = Paint()
           ..color = StudioColors.overdriveCrimson
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
+          ..strokeWidth = 2.3
           ..strokeCap = StrokeCap.round;
-        final bendTopY = math.max(6.0, startY - 22.0);
+
+        final maxTopY = math.max(5.0, startY - 23.0);
+        final currentTopY = startY - (startY - maxTopY) * bendReach;
         final path = Path()
           ..moveTo(startX + 6, startY - 6)
-          ..quadraticBezierTo(startX + 14, startY - 12, startX + 12, bendTopY);
+          ..quadraticBezierTo(
+            startX + 14,
+            (startY + currentTopY) / 2,
+            startX + 12,
+            currentTopY,
+          );
         canvas.drawPath(path, bendPaint);
 
-        // Arrowhead
-        canvas.drawLine(
-          Offset(startX + 12, bendTopY),
-          Offset(startX + 8, bendTopY + 5),
-          bendPaint,
-        );
-        canvas.drawLine(
-          Offset(startX + 12, bendTopY),
-          Offset(startX + 16, bendTopY + 5),
-          bendPaint,
-        );
+        // Arrowhead (downward for release, upward for bend)
+        if (n.technique == GuitarTechnique.preBendRelease) {
+          canvas.drawLine(
+            Offset(startX + 12, startY - 4),
+            Offset(startX + 8, startY - 9),
+            bendPaint,
+          );
+          canvas.drawLine(
+            Offset(startX + 12, startY - 4),
+            Offset(startX + 16, startY - 9),
+            bendPaint,
+          );
+        } else {
+          canvas.drawLine(
+            Offset(startX + 12, currentTopY),
+            Offset(startX + 8, currentTopY + 5),
+            bendPaint,
+          );
+          canvas.drawLine(
+            Offset(startX + 12, currentTopY),
+            Offset(startX + 16, currentTopY + 5),
+            bendPaint,
+          );
+        }
 
         final bendBadge = switch (n.technique) {
           GuitarTechnique.bendHalf => '½',
@@ -542,7 +681,7 @@ class _StratFretboardPainter extends CustomPainter {
         _drawText(
           canvas,
           bendBadge,
-          Offset(startX + 25, bendTopY + 3),
+          Offset(startX + 27, currentTopY + 3),
           color: StudioColors.overdriveCrimson,
           fontSize: 8.5,
           fontWeight: FontWeight.w800,
@@ -550,7 +689,10 @@ class _StratFretboardPainter extends CustomPainter {
       }
     }
 
-    // 9. Active Note Nodes (Rendered on top for razor-sharp clarity)
+    // 10. Active Note Nodes (rendered on top with beat-attack pulse)
+    final attackGlow = isPlaying
+        ? (1.0 - eventProgress * 0.55).clamp(0.4, 1.0)
+        : 0.9;
     for (final n in event.notes) {
       final cx = _fretCenterX(neckRect, fretW, n.fret);
       final cy = neckRect.top + (n.stringNumber - 1) * stringSpacing;
@@ -559,17 +701,16 @@ class _StratFretboardPainter extends CustomPainter {
         isAccent: n.isAccent,
       );
 
-      // Soft ambient glow
+      // Soft ambient attack glow
       canvas.drawCircle(
         Offset(cx, cy),
-        14.0,
+        12.0 + 4.5 * attackGlow,
         Paint()
-          ..color = color.withValues(alpha: 0.24)
+          ..color = color.withValues(alpha: 0.30 * attackGlow)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
       );
 
       if (n.technique == GuitarTechnique.harmonic) {
-        // Diamond node for 12th-fret natural harmonics
         final diamond = Path()
           ..moveTo(cx, cy - 11)
           ..lineTo(cx + 11, cy)
@@ -596,7 +737,6 @@ class _StratFretboardPainter extends CustomPainter {
         );
       }
 
-      // Note interior label (Finger / Interval / Note Name)
       final innerText = _nodeLabelFor(n);
       _drawText(
         canvas,
@@ -608,7 +748,6 @@ class _StratFretboardPainter extends CustomPainter {
         mono: true,
       );
 
-      // Special "THUMB OVER" badge along bottom rail for Hendrix's 6th-string T grip
       if (n.finger == FretFinger.thumb && n.stringNumber == 6) {
         _drawText(
           canvas,
@@ -619,6 +758,21 @@ class _StratFretboardPainter extends CustomPainter {
           fontWeight: FontWeight.w800,
         );
       }
+    }
+
+    // 11. Cross-widget highlight ring for tapped/auditioned single note
+    if (highlightedNote != null) {
+      final hx = _fretCenterX(neckRect, fretW, highlightedNote!.fret);
+      final hy =
+          neckRect.top + (highlightedNote!.stringNumber - 1) * stringSpacing;
+      canvas.drawCircle(
+        Offset(hx, hy),
+        14.5,
+        Paint()
+          ..color = StudioColors.ivory
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
     }
 
     // Fretboard border frame
@@ -642,6 +796,16 @@ class _StratFretboardPainter extends CustomPainter {
       FretLabelMode.concertNote => n.concertNoteName,
       FretLabelMode.relativeNote =>
         useConcertPitchLabels ? n.concertNoteName : n.relativeNoteName,
+    };
+  }
+
+  String _destLabelFor(GuitarNote dest) {
+    return switch (labelMode) {
+      FretLabelMode.finger => '${dest.fret}',
+      FretLabelMode.interval => dest.intervalLabel ?? '${dest.fret}',
+      FretLabelMode.concertNote => dest.concertNoteName,
+      FretLabelMode.relativeNote =>
+        useConcertPitchLabels ? dest.concertNoteName : dest.relativeNoteName,
     };
   }
 
@@ -680,6 +844,9 @@ class _StratFretboardPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StratFretboardPainter oldDelegate) {
     return oldDelegate.event.id != event.id ||
+        (oldDelegate.eventProgress - eventProgress).abs() > 0.015 ||
+        oldDelegate.isPlaying != isPlaying ||
+        oldDelegate.highlightedNote != highlightedNote ||
         oldDelegate.upcomingEvent?.id != upcomingEvent?.id ||
         oldDelegate.showScaleGhost != showScaleGhost ||
         oldDelegate.labelMode != labelMode ||

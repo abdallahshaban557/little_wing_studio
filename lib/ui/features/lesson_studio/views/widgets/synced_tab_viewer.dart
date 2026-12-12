@@ -1,13 +1,18 @@
 /// Smoothly auto-scrolling 6-string guitar tablature strip synced beat-for-beat
 /// with the live Hendrix video and interactive fretboard.
+///
+/// Features:
+/// - Continuous gliding vertical playhead cursor sweeping across the active beat
+/// - Cross-column tie/slur link indicators for connected slides/hammer-ons
+/// - Parenthesized sustained ringing bass notation `(3)` / `(0)`
+/// - Click any column to immediately seek and audition
 library;
-
-import 'package:material_ui/material_ui.dart';
 
 import 'package:little_wing_studio/domain/models/guitar_note.dart';
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SyncedTabViewer extends StatefulWidget {
   const SyncedTabViewer({super.key, required this.viewModel});
@@ -22,7 +27,7 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
   final ScrollController _scrollController = ScrollController();
   int _lastScrolledIndex = -1;
 
-  static const double _columnWidth = 86.0;
+  static const double _columnWidth = 84.0;
   static const List<String> _ebStrings = ['eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
 
@@ -40,14 +45,14 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
     _lastScrolledIndex = activeIndex;
 
     final viewport = _scrollController.position.viewportDimension;
-    final targetOffset = (activeIndex * _columnWidth - viewport * 0.35).clamp(
+    final targetOffset = (activeIndex * _columnWidth - viewport * 0.32).clamp(
       0.0,
       _scrollController.position.maxScrollExtent,
     );
 
     _scrollController.animateTo(
       targetOffset,
-      duration: const Duration(milliseconds: 260),
+      duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
     );
   }
@@ -63,8 +68,8 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
     final state = widget.viewModel.state;
     final events = widget.viewModel.events;
     final strings = state.useConcertPitchLabels ? _ebStrings : _stdStrings;
+    final progress = widget.viewModel.activeEventProgress;
 
-    // Trigger post-frame scroll sync when notifier rebuilds parent
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollToActive());
 
     return Container(
@@ -97,9 +102,10 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
               ),
               const Spacer(),
               Text(
-                'Click any measure or chord column to seek & audition',
+                'Bar ${widget.viewModel.activeEvent.measure} • Beat ${widget.viewModel.activeEvent.beat.toStringAsFixed(1)} • Tap any column to seek',
                 style: TextStyle(
-                  color: StudioColors.parchment.withValues(alpha: 0.78),
+                  fontFamily: StudioTheme.monoFamily,
+                  color: StudioColors.parchment.withValues(alpha: 0.82),
                   fontSize: 10.5,
                 ),
               ),
@@ -108,11 +114,11 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
           const SizedBox(height: 8),
 
           SizedBox(
-            height: 158,
+            height: 164,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Fixed Left Stave String Labels ("T A B" + tuning)
+                // Fixed Left Stave String Labels
                 Container(
                   width: 34,
                   padding: const EdgeInsets.only(top: 34, bottom: 20),
@@ -156,10 +162,13 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
                         itemExtent: _columnWidth,
                         itemBuilder: (context, index) {
                           final ev = events[index];
+                          final prevEv = index > 0 ? events[index - 1] : null;
+                          final nextEv = index + 1 < events.length
+                              ? events[index + 1]
+                              : null;
                           final isActive = index == state.activeEventIndex;
                           final isNewMeasure =
-                              index == 0 ||
-                              events[index - 1].measure != ev.measure;
+                              prevEv == null || prevEv.measure != ev.measure;
                           final isInLoop =
                               state.loopEnabled &&
                               state.loopStartSec != null &&
@@ -169,7 +178,10 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
 
                           return _TabEventColumn(
                             event: ev,
+                            nextEvent: nextEv,
+                            columnWidth: _columnWidth,
                             isActive: isActive,
+                            activeProgress: isActive ? progress : 0.0,
                             isNewMeasure: isNewMeasure,
                             isInLoop: isInLoop,
                             onTap: () => widget.viewModel.seekToEvent(
@@ -194,14 +206,20 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
 class _TabEventColumn extends StatelessWidget {
   const _TabEventColumn({
     required this.event,
+    required this.nextEvent,
+    required this.columnWidth,
     required this.isActive,
+    required this.activeProgress,
     required this.isNewMeasure,
     required this.isInLoop,
     required this.onTap,
   });
 
   final TabEvent event;
+  final TabEvent? nextEvent;
+  final double columnWidth;
   final bool isActive;
+  final double activeProgress;
   final bool isNewMeasure;
   final bool isInLoop;
   final VoidCallback onTap;
@@ -209,42 +227,52 @@ class _TabEventColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final notesByString = {for (final n in event.notes) n.stringNumber: n};
-    final hasThumb = event.notes.any((n) => n.finger == FretFinger.thumb);
+    final sustainedByString = {
+      for (final n in event.sustainedNotes) n.stringNumber: n,
+    };
+    final nextStrings = nextEvent?.linkedFromPrevious == true
+        ? nextEvent!.notes.map((n) => n.stringNumber).toSet()
+        : const <int>{};
+    final hasThumb =
+        event.notes.any((n) => n.finger == FretFinger.thumb) ||
+        event.sustainedNotes.any((n) => n.finger == FretFinger.thumb);
     final accent = StudioColors.categoryColor(event.callout.category);
 
     return InkWell(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          color: isActive
-              ? accent.withValues(alpha: 0.14)
-              : isInLoop
-              ? StudioColors.valveCyan.withValues(alpha: 0.06)
-              : Colors.transparent,
-          border: Border(
-            left: BorderSide(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            decoration: BoxDecoration(
               color: isActive
-                  ? accent
-                  : isNewMeasure
-                  ? StudioColors.consoleBorder
-                  : StudioColors.consoleBorder.withValues(alpha: 0.25),
-              width: isActive ? 2.2 : (isNewMeasure ? 1.3 : 0.6),
+                  ? accent.withValues(alpha: 0.15)
+                  : isInLoop
+                  ? StudioColors.valveCyan.withValues(alpha: 0.06)
+                  : Colors.transparent,
+              border: Border(
+                left: BorderSide(
+                  color: isActive
+                      ? accent
+                      : isNewMeasure
+                      ? StudioColors.consoleBorder
+                      : StudioColors.consoleBorder.withValues(alpha: 0.25),
+                  width: isActive ? 2.0 : (isNewMeasure ? 1.3 : 0.6),
+                ),
+              ),
             ),
-          ),
-        ),
-        child: Column(
-          children: [
-            // Measure + Chord header
-            Container(
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                // Measure + Chord header
+                Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 3,
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: Row(
                     children: [
                       if (isNewMeasure)
                         Text(
@@ -274,112 +302,214 @@ class _TabEventColumn extends StatelessWidget {
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
 
-            // 6-String Tab Stave Lines
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(6, (idx) {
-                  final stringNum = idx + 1;
-                  final note = notesByString[stringNum];
-                  return SizedBox(
-                    height: 17,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Horizontal stave string line
-                        Container(
-                          height: 0.9,
-                          color: StudioColors.consoleBorder.withValues(
-                            alpha: 0.85,
-                          ),
-                        ),
-                        if (note != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 0.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isActive
-                                  ? StudioColors.obsidian
-                                  : StudioColors.console,
-                              borderRadius: BorderRadius.circular(4),
-                              border: isActive
-                                  ? Border.all(
-                                      color: StudioColors.techniqueColor(
-                                        note.technique,
-                                        isAccent: note.isAccent,
-                                      ).withValues(alpha: 0.7),
-                                      width: 0.9,
-                                    )
-                                  : null,
-                            ),
-                            child: Text(
-                              note.tabToken,
-                              style: TextStyle(
-                                fontFamily: StudioTheme.monoFamily,
-                                color: StudioColors.techniqueColor(
-                                  note.technique,
-                                  isAccent: note.isAccent,
-                                ),
-                                fontSize: 10.5,
-                                fontWeight: isActive
-                                    ? FontWeight.w900
-                                    : FontWeight.w700,
+                // 6-String Tab Stave Lines
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(6, (idx) {
+                      final stringNum = idx + 1;
+                      final note = notesByString[stringNum];
+                      final sustained = note == null
+                          ? sustainedByString[stringNum]
+                          : null;
+                      final linkOut =
+                          note != null && nextStrings.contains(stringNum);
+                      final linkIn = event.linkedFromPrevious && note != null;
+
+                      return SizedBox(
+                        height: 17,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            // Base horizontal stave line
+                            Container(
+                              height: 0.9,
+                              color: StudioColors.consoleBorder.withValues(
+                                alpha: 0.85,
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-            ),
+                            // Visual slur/tie connector entering from previous column
+                            if (linkIn)
+                              Positioned(
+                                left: 0,
+                                width: columnWidth * 0.35,
+                                child: Container(
+                                  height: 1.8,
+                                  color: StudioColors.valveCyan.withValues(
+                                    alpha: isActive ? 0.85 : 0.45,
+                                  ),
+                                ),
+                              ),
+                            // Visual slur/tie connector exiting to next column
+                            if (linkOut)
+                              Positioned(
+                                right: 0,
+                                width: columnWidth * 0.35,
+                                child: Container(
+                                  height: 1.8,
+                                  color: StudioColors.valveCyan.withValues(
+                                    alpha: isActive ? 0.85 : 0.45,
+                                  ),
+                                ),
+                              ),
+                            // Sustained ringing bass note (e.g., `(3)` or `(0)`)
+                            if (sustained != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 3,
+                                ),
+                                color: StudioColors.obsidian.withValues(
+                                  alpha: 0.85,
+                                ),
+                                child: Text(
+                                  '(${sustained.fret})',
+                                  style: TextStyle(
+                                    fontFamily: StudioTheme.monoFamily,
+                                    color: StudioColors.amberGold.withValues(
+                                      alpha: isActive ? 0.85 : 0.45,
+                                    ),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            // Freshly attacked note token
+                            if (note != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 0.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isActive
+                                      ? StudioColors.obsidian
+                                      : StudioColors.console,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: isActive
+                                      ? Border.all(
+                                          color: StudioColors.techniqueColor(
+                                            note.technique,
+                                            isAccent: note.isAccent,
+                                          ).withValues(alpha: 0.85),
+                                          width: 1.0,
+                                        )
+                                      : null,
+                                ),
+                                child: Text(
+                                  note.tabToken,
+                                  style: TextStyle(
+                                    fontFamily: StudioTheme.monoFamily,
+                                    color: StudioColors.techniqueColor(
+                                      note.technique,
+                                      isAccent: note.isAccent,
+                                    ),
+                                    fontSize: 10.5,
+                                    fontWeight: isActive
+                                        ? FontWeight.w900
+                                        : FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ),
+                ),
 
-            // Footer: Thumb-over marker or Beat indicator
-            SizedBox(
-              height: 20,
-              child: Center(
-                child: hasThumb
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
+                // Footer: Thumb-over marker or Beat indicator
+                SizedBox(
+                  height: 20,
+                  child: Center(
+                    child: hasThumb
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: StudioColors.overdriveCrimson.withValues(
+                                alpha: 0.2,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'T-BASS',
+                              style: TextStyle(
+                                fontFamily: StudioTheme.monoFamily,
+                                color: StudioColors.overdriveCrimson,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            'b.${event.beat.toStringAsFixed(1)}',
+                            style: TextStyle(
+                              fontFamily: StudioTheme.monoFamily,
+                              color: isActive
+                                  ? StudioColors.ivory
+                                  : StudioColors.mutedSlate,
+                              fontSize: 9,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Continuous Gliding Vertical Playhead Cursor on the Active Column
+          if (isActive)
+            Positioned(
+              left: (activeProgress * (columnWidth - 3)).clamp(
+                0.0,
+                columnWidth - 3,
+              ),
+              top: 28,
+              bottom: 16,
+              child: IgnorePointer(
+                child: Column(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: StudioColors.amberGlow,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: StudioColors.amberGlow.withValues(
+                              alpha: 0.8,
+                            ),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Container(
+                        width: 2.0,
                         decoration: BoxDecoration(
-                          color: StudioColors.overdriveCrimson.withValues(
-                            alpha: 0.2,
-                          ),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'T-BASS',
-                          style: TextStyle(
-                            fontFamily: StudioTheme.monoFamily,
-                            color: StudioColors.overdriveCrimson,
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      )
-                    : Text(
-                        'b.${event.beat.toStringAsFixed(1)}',
-                        style: TextStyle(
-                          fontFamily: StudioTheme.monoFamily,
-                          color: isActive
-                              ? StudioColors.ivory
-                              : StudioColors.mutedSlate,
-                          fontSize: 9,
+                          color: StudioColors.amberGlow.withValues(alpha: 0.85),
+                          boxShadow: [
+                            BoxShadow(
+                              color: StudioColors.amberGlow.withValues(
+                                alpha: 0.55,
+                              ),
+                              blurRadius: 6,
+                            ),
+                          ],
                         ),
                       ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

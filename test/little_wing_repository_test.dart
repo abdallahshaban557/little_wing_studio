@@ -7,12 +7,17 @@ void main() {
   group('LittleWingRepository', () {
     const repo = LittleWingRepository();
 
-    test('provides monotonic, non-overlapping timestamped events covering all sections', () {
+    test('provides contiguous, non-overlapping events spanning 3:15 with zero duplicate strings per event', () {
       final sections = repo.getSections();
       final events = repo.getTabEvents();
 
-      expect(sections.length, 5);
-      expect(events.length, greaterThanOrEqualTo(50));
+      expect(sections.length, 6);
+      expect(events.length, greaterThanOrEqualTo(75));
+      expect(events.first.startSec, closeTo(0.0, 0.001));
+      expect(
+        events.last.endSec,
+        closeTo(LittleWingRepository.totalDurationSec, 0.01),
+      );
 
       final sectionIds = sections.map((s) => s.id).toSet();
       for (var i = 0; i < events.length; i++) {
@@ -20,15 +25,40 @@ void main() {
         expect(sectionIds.contains(ev.sectionId), isTrue);
         expect(ev.notes, isNotEmpty);
         expect(ev.durationSec, greaterThan(0));
+
+        // Strict invariant: no TabEvent may have two notes on the same string
+        // (otherwise tab stave rendering would drop/overwrite one).
+        final stringSet = ev.notes.map((n) => n.stringNumber).toSet();
+        expect(
+          stringSet.length,
+          ev.notes.length,
+          reason: 'Duplicate string detected in ${ev.id} (${ev.chordSymbol})',
+        );
+
         if (i > 0) {
-          expect(ev.startSec, greaterThanOrEqualTo(events[i - 1].startSec));
+          expect(
+            ev.startSec,
+            closeTo(events[i - 1].endSec, 0.01),
+            reason: 'Timing gap/overlap before ${ev.id}',
+          );
         }
       }
 
-      // Every section has at least 6 transcription events.
       for (final section in sections) {
-        final count = events.where((e) => e.sectionId == section.id).length;
-        expect(count, greaterThanOrEqualTo(6), reason: section.title);
+        final sectionEvents = events
+            .where((e) => e.sectionId == section.id)
+            .toList();
+        expect(sectionEvents.length, greaterThanOrEqualTo(10));
+        expect(
+          sectionEvents.first.startSec,
+          closeTo(section.startSec, 0.05),
+          reason: 'Start boundary mismatch for ${section.id}',
+        );
+        expect(
+          sectionEvents.last.endSec,
+          closeTo(section.endSec, 0.05),
+          reason: 'End boundary mismatch for ${section.id}',
+        );
       }
     });
 

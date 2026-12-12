@@ -8,12 +8,16 @@ import 'package:little_wing_studio/domain/models/playback_state.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
 
 class _FakeVideoBridge implements VideoBridgeService {
-  bool playing = false;
+  _FakeVideoBridge({this.embedded = false});
+
+  final bool embedded;
+  ExternalMediaState fakeState = ExternalMediaState.paused;
+  double? fakeTime = 0.0;
   double seekedTo = 0;
   double rate = 1.0;
 
   @override
-  bool get supportsEmbeddedVideo => false;
+  bool get supportsEmbeddedVideo => embedded;
 
   @override
   Widget buildYoutubeView({required String videoId}) => const SizedBox.shrink();
@@ -28,22 +32,31 @@ class _FakeVideoBridge implements VideoBridgeService {
   ) {}
 
   @override
-  void play() => playing = true;
+  void play() => fakeState = ExternalMediaState.playing;
 
   @override
-  void pause() => playing = false;
+  void pause() => fakeState = ExternalMediaState.paused;
 
   @override
-  void seekTo(double seconds) => seekedTo = seconds;
+  void seekTo(double seconds) {
+    seekedTo = seconds;
+    fakeTime = seconds;
+  }
 
   @override
   void setPlaybackRate(double r) => rate = r;
 
   @override
-  double? getCurrentTime() => null;
+  double? getCurrentTime() => fakeTime;
 
   @override
-  bool get isMediaPlaying => playing;
+  double? getDuration() => LittleWingRepository.totalDurationSec;
+
+  @override
+  ExternalMediaState get mediaState => fakeState;
+
+  @override
+  bool get isMediaPlaying => fakeState == ExternalMediaState.playing;
 }
 
 class _FakeSynthService implements GuitarSynthService {
@@ -115,6 +128,21 @@ void main() {
 
       vm.setSyncOffset(1.4);
       expect(vm.state.syncOffsetSec, 1.4);
+    });
+
+    test('locks active event timestamp directly to external video head via Lock Sync', () {
+      final bridge = _FakeVideoBridge(embedded: true)..fakeTime = 5.4;
+      final extVm = LessonStudioViewModel(
+        repository: const LittleWingRepository(),
+        videoBridge: bridge,
+        synthService: synth,
+      );
+      addTearDown(extVm.dispose);
+
+      // User is on event 0 (startSec = 0.0) while video starts song at 5.4s.
+      extVm.lockActiveEventToVideoHead();
+      expect(extVm.state.syncOffsetSec, closeTo(-5.4, 0.01));
+      expect(extVm.state.activeEventIndex, 0);
     });
   });
 }

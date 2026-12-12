@@ -76,6 +76,7 @@ class _ProInspectorPanelState extends State<ProInspectorPanel> {
                     event: event,
                     section: section,
                     useConcertPitchLabels: useConcert,
+                    highlightedNote: vm.highlightedNote,
                     onAuditionNote: vm.auditionNote,
                   )
                 : _ChaptersNavigatorView(
@@ -96,12 +97,14 @@ class _LiveNoteBreakdownView extends StatelessWidget {
     required this.event,
     required this.section,
     required this.useConcertPitchLabels,
+    required this.highlightedNote,
     required this.onAuditionNote,
   });
 
   final TabEvent event;
   final SongSection section;
   final bool useConcertPitchLabels;
+  final GuitarNote? highlightedNote;
   final ValueChanged<GuitarNote> onAuditionNote;
 
   @override
@@ -188,6 +191,10 @@ class _LiveNoteBreakdownView extends StatelessWidget {
           final pitch = useConcertPitchLabels
               ? n.concertNoteName
               : n.relativeNoteName;
+          final isHighlighted =
+              highlightedNote != null &&
+              highlightedNote!.stringNumber == n.stringNumber &&
+              highlightedNote!.fret == n.fret;
           return Padding(
             padding: const EdgeInsets.only(bottom: 5),
             child: InkWell(
@@ -199,9 +206,13 @@ class _LiveNoteBreakdownView extends StatelessWidget {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: StudioColors.consoleRaised,
+                  color: isHighlighted
+                      ? color.withValues(alpha: 0.16)
+                      : StudioColors.consoleRaised,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: StudioColors.consoleBorder),
+                  border: Border.all(
+                    color: isHighlighted ? color : StudioColors.consoleBorder,
+                  ),
                 ),
                 child: Row(
                   children: [

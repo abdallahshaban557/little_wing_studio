@@ -301,7 +301,7 @@ class TransportControlBar extends StatelessWidget {
                 ],
               ),
 
-              // Video Sync Offset Tuner (for YouTube / Local concert video files)
+              // Video Sync Offset Tuner + One-Click Lock Sync (YouTube / Local video)
               if (showSyncTuner)
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -309,7 +309,7 @@ class TransportControlBar extends StatelessWidget {
                     const Icon(
                       Icons.sync_rounded,
                       size: 13,
-                      color: StudioColors.parchment,
+                      color: StudioColors.valveCyan,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -322,19 +322,27 @@ class TransportControlBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     _MiniPillButton(
-                      label: '-0.2',
-                      tooltip: 'Nudge annotations earlier',
+                      label: '-0.1',
+                      tooltip: 'Nudge notes 0.1s earlier',
                       active: false,
                       onTap: () =>
-                          viewModel.setSyncOffset(state.syncOffsetSec - 0.2),
+                          viewModel.setSyncOffset(state.syncOffsetSec - 0.1),
                     ),
                     const SizedBox(width: 3),
                     _MiniPillButton(
-                      label: '+0.2',
-                      tooltip: 'Nudge annotations later',
+                      label: '+0.1',
+                      tooltip: 'Nudge notes 0.1s later',
                       active: false,
                       onTap: () =>
-                          viewModel.setSyncOffset(state.syncOffsetSec + 0.2),
+                          viewModel.setSyncOffset(state.syncOffsetSec + 0.1),
+                    ),
+                    const SizedBox(width: 4),
+                    _MiniPillButton(
+                      label: 'LOCK HERE',
+                      tooltip: 'Snap the active tab note directly to the video\'s current timestamp',
+                      active: state.syncOffsetSec.abs() > 0.05,
+                      accent: StudioColors.valveCyan,
+                      onTap: viewModel.lockActiveEventToVideoHead,
                     ),
                   ],
                 ),

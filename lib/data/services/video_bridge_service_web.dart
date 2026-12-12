@@ -30,8 +30,11 @@ external void _jsSetPlaybackRate(JSNumber rate);
 @JS('LittleWingBridge.getCurrentTime')
 external JSNumber _jsGetCurrentTime();
 
-@JS('LittleWingBridge.isPlaying')
-external JSBoolean _jsIsPlaying();
+@JS('LittleWingBridge.getDuration')
+external JSNumber _jsGetDuration();
+
+@JS('LittleWingBridge.getPlayerState')
+external JSString _jsGetPlayerState();
 
 class _WebVideoBridgeService implements VideoBridgeService {
   final Set<String> _registeredViews = {};
@@ -136,13 +139,32 @@ class _WebVideoBridgeService implements VideoBridgeService {
   }
 
   @override
-  bool get isMediaPlaying {
+  double? getDuration() {
     try {
-      return _jsIsPlaying().toDart;
+      final value = _jsGetDuration().toDartDouble;
+      return value > 0 ? value : null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
+
+  @override
+  ExternalMediaState get mediaState {
+    try {
+      return switch (_jsGetPlayerState().toDart) {
+        'playing' => ExternalMediaState.playing,
+        'paused' => ExternalMediaState.paused,
+        'buffering' => ExternalMediaState.buffering,
+        'ended' => ExternalMediaState.ended,
+        _ => ExternalMediaState.unstarted,
+      };
+    } catch (_) {
+      return ExternalMediaState.unstarted;
+    }
+  }
+
+  @override
+  bool get isMediaPlaying => mediaState == ExternalMediaState.playing;
 }
 
 VideoBridgeService createPlatformVideoBridge() => _WebVideoBridgeService();

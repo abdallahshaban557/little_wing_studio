@@ -34,6 +34,12 @@ class _StubVideoBridgeService implements VideoBridgeService {
   double? getCurrentTime() => null;
 
   @override
+  double? getDuration() => null;
+
+  @override
+  ExternalMediaState get mediaState => ExternalMediaState.unstarted;
+
+  @override
   bool get isMediaPlaying => false;
 }
 
