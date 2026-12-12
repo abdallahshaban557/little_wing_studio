@@ -1,6 +1,7 @@
 /// Immutable state snapshot exposed by [LessonStudioViewModel].
 library;
 
+import 'audio_warp_map.dart';
 import 'performance_source.dart';
 
 enum FretLabelMode { finger, relativeNote, concertNote, interval }
@@ -8,11 +9,13 @@ enum FretLabelMode { finger, relativeNote, concertNote, interval }
 class StudioPlaybackState {
   const StudioPlaybackState({
     required this.activeSource,
+    required this.warpMap,
     required this.positionSec,
     required this.totalDurationSec,
     this.isPlaying = false,
     this.playbackRate = 1.0,
     this.syncOffsetSec = 0.0,
+    this.userAnchorCount = 0,
     this.loopEnabled = false,
     this.loopStartSec,
     this.loopEndSec,
@@ -27,11 +30,13 @@ class StudioPlaybackState {
   });
 
   final PerformanceSource activeSource;
+  final AudioWarpMap warpMap;
   final double positionSec;
   final double totalDurationSec;
   final bool isPlaying;
   final double playbackRate;
   final double syncOffsetSec;
+  final int userAnchorCount;
   final bool loopEnabled;
   final double? loopStartSec;
   final double? loopEndSec;
@@ -46,11 +51,13 @@ class StudioPlaybackState {
 
   StudioPlaybackState copyWith({
     PerformanceSource? activeSource,
+    AudioWarpMap? warpMap,
     double? positionSec,
     double? totalDurationSec,
     bool? isPlaying,
     double? playbackRate,
     double? syncOffsetSec,
+    int? userAnchorCount,
     bool? loopEnabled,
     double? loopStartSec,
     double? loopEndSec,
@@ -66,11 +73,13 @@ class StudioPlaybackState {
   }) {
     return StudioPlaybackState(
       activeSource: activeSource ?? this.activeSource,
+      warpMap: warpMap ?? this.warpMap,
       positionSec: positionSec ?? this.positionSec,
       totalDurationSec: totalDurationSec ?? this.totalDurationSec,
       isPlaying: isPlaying ?? this.isPlaying,
       playbackRate: playbackRate ?? this.playbackRate,
       syncOffsetSec: syncOffsetSec ?? this.syncOffsetSec,
+      userAnchorCount: userAnchorCount ?? this.userAnchorCount,
       loopEnabled: loopEnabled ?? this.loopEnabled,
       loopStartSec: clearLoopBounds
           ? null

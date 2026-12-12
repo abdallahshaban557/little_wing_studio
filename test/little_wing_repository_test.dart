@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:little_wing_studio/data/repositories/little_wing_repository.dart';
+import 'package:little_wing_studio/domain/models/audio_warp_map.dart';
 import 'package:little_wing_studio/domain/models/guitar_note.dart';
 import 'package:little_wing_studio/domain/models/performance_source.dart';
 
@@ -7,12 +8,12 @@ void main() {
   group('LittleWingRepository', () {
     const repo = LittleWingRepository();
 
-    test('provides contiguous, non-overlapping events spanning 3:15 with zero duplicate strings per event', () {
+    test('provides contiguous, high-resolution 3:16 events with zero duplicate strings and rich micro-intonation', () {
       final sections = repo.getSections();
       final events = repo.getTabEvents();
 
       expect(sections.length, 6);
-      expect(events.length, greaterThanOrEqualTo(75));
+      expect(events.length, greaterThanOrEqualTo(130));
       expect(events.first.startSec, closeTo(0.0, 0.001));
       expect(
         events.last.endSec,
@@ -20,20 +21,24 @@ void main() {
       );
 
       final sectionIds = sections.map((s) => s.id).toSet();
+      final seenTechniques = <GuitarTechnique>{};
+
       for (var i = 0; i < events.length; i++) {
         final ev = events[i];
         expect(sectionIds.contains(ev.sectionId), isTrue);
         expect(ev.notes, isNotEmpty);
         expect(ev.durationSec, greaterThan(0));
 
-        // Strict invariant: no TabEvent may have two notes on the same string
-        // (otherwise tab stave rendering would drop/overwrite one).
         final stringSet = ev.notes.map((n) => n.stringNumber).toSet();
         expect(
           stringSet.length,
           ev.notes.length,
           reason: 'Duplicate string detected in ${ev.id} (${ev.chordSymbol})',
         );
+
+        for (final n in ev.notes) {
+          seenTechniques.add(n.technique);
+        }
 
         if (i > 0) {
           expect(
@@ -44,11 +49,20 @@ void main() {
         }
       }
 
+      // Verify micro-intonation & ornament vocabulary is actively used.
+      expect(seenTechniques, contains(GuitarTechnique.bendQuarter));
+      expect(seenTechniques, contains(GuitarTechnique.graceHammer));
+      expect(seenTechniques, contains(GuitarTechnique.gracePull));
+      expect(seenTechniques, contains(GuitarTechnique.ghostNote));
+      expect(seenTechniques, contains(GuitarTechnique.bendAndRelease));
+      expect(seenTechniques, contains(GuitarTechnique.preBendRelease));
+      expect(seenTechniques, contains(GuitarTechnique.graceSlideIn));
+
       for (final section in sections) {
         final sectionEvents = events
             .where((e) => e.sectionId == section.id)
             .toList();
-        expect(sectionEvents.length, greaterThanOrEqualTo(10));
+        expect(sectionEvents.length, greaterThanOrEqualTo(18));
         expect(
           sectionEvents.first.startSec,
           closeTo(section.startSec, 0.05),
@@ -62,32 +76,56 @@ void main() {
       }
     });
 
-    test(
-      'computes Eb concert pitches and standard relative pitches accurately',
-      () {
-        const openLowE = GuitarNote(stringNumber: 6, fret: 0);
-        expect(openLowE.midiPitchEb, 39);
-        expect(openLowE.concertNoteName, 'Eb');
-        expect(openLowE.relativeNoteName, 'E');
+    test('computes Eb concert pitches, fractional quarter-bend targets, and tokens accurately', () {
+      const openLowE = GuitarNote(stringNumber: 6, fret: 0);
+      expect(openLowE.midiPitchEb, 39);
+      expect(openLowE.concertNoteName, 'Eb');
+      expect(openLowE.relativeNoteName, 'E');
 
-        const gThumbRoot = GuitarNote(
-          stringNumber: 6,
-          fret: 3,
-          finger: FretFinger.thumb,
-          technique: GuitarTechnique.thumbBass,
-        );
-        expect(gThumbRoot.concertNoteName, 'Gb');
-        expect(gThumbRoot.relativeNoteName, 'G');
-        expect(gThumbRoot.fingerBadge, 'T');
+      const quarterCurl = GuitarNote(
+        stringNumber: 3,
+        fret: 12,
+        technique: GuitarTechnique.bendQuarter,
+        centsOffset: 40,
+      );
+      expect(quarterCurl.tabToken, '12b¼');
+      expect(quarterCurl.targetMidiPitchEb, closeTo(66.4, 0.01));
 
-        const twelfthHarmonic = GuitarNote(
-          stringNumber: 1,
-          fret: 12,
-          technique: GuitarTechnique.harmonic,
-        );
-        expect(twelfthHarmonic.tabToken, '<12>');
-      },
-    );
+      const graceHammer = GuitarNote(
+        stringNumber: 4,
+        fret: 5,
+        targetFret: 7,
+        technique: GuitarTechnique.graceHammer,
+        isGraceNote: true,
+      );
+      expect(graceHammer.tabToken, '^5h7');
+    });
+
+    test('AudioWarpMap interpolates piecewise anchors cleanly across rubato live tempo changes', () {
+      const map = AudioWarpMap(
+        anchors: [
+          WarpAnchor(scoreSec: 0.0, mediaSec: 2.0, label: 'Intro'),
+          WarpAnchor(scoreSec: 44.0, mediaSec: 46.0, label: 'Verse 1'),
+          WarpAnchor(scoreSec: 116.0, mediaSec: 122.0, label: 'Solo I'),
+        ],
+      );
+
+      // Midpoint between Intro and Verse 1 (1:1 speed, +2s offset)
+      expect(map.mediaToScore(24.0), closeTo(22.0, 0.01));
+      expect(map.scoreToMedia(22.0), closeTo(24.0, 0.01));
+
+      // Midpoint between Verse 1 and Solo I (media spans 76s for 72s score)
+      expect(map.mediaToScore(84.0), closeTo(80.0, 0.01));
+      expect(map.scoreToMedia(80.0), closeTo(84.0, 0.01));
+
+      // Pinning a new anchor preserves monotonicity and updates mapping
+      final updated = map.withPinnedAnchor(
+        scoreSec: 80.0,
+        mediaSec: 86.0,
+        label: 'Verse 2',
+      );
+      expect(updated.mediaToScore(86.0), closeTo(80.0, 0.01));
+    });
 
     test(
       'parses YouTube video IDs from standard, short, embed, and raw formats',

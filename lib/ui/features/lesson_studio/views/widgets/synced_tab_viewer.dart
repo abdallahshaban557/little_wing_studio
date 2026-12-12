@@ -405,7 +405,12 @@ class _TabEventColumn extends StatelessWidget {
                                       note.technique,
                                       isAccent: note.isAccent,
                                     ),
-                                    fontSize: 10.5,
+                                    fontStyle:
+                                        note.isGraceNote ||
+                                            event.isSubBeatOrnament
+                                        ? FontStyle.italic
+                                        : FontStyle.normal,
+                                    fontSize: note.isGraceNote ? 9.5 : 10.5,
                                     fontWeight: isActive
                                         ? FontWeight.w900
                                         : FontWeight.w700,

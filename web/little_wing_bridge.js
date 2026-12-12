@@ -1,7 +1,9 @@
 // Little Wing Studio Web Bridge:
 // 1) YouTube IFrame Player API controller with live playerState + duration + time sync
 // 2) Local HTML5 <video> file loader (Blob URL) with identical state/time telemetry
-// 3) Warm Web Audio API Stratocaster-inspired synthesizer for note-by-note study
+// 3) Expressive Web Audio API Stratocaster synthesizer supporting micro-intonation
+//    (quarter-tone curls, 55ms grace hammers/pulls, bend-and-release, ghost notes,
+//     cents micro-tuning, and realistic wrist vibrato)
 (function () {
   if (window.LittleWingBridge) return;
 
@@ -9,10 +11,10 @@
   let ytApiLoading = false;
   let pendingInit = null;
   let ytPlayer = null;
-  let ytStateCode = -1; // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+  let ytStateCode = -1;
   let htmlVideo = null;
   let htmlVideoState = 'unstarted';
-  let activeMode = 'none'; // 'youtube' | 'local' | 'none'
+  let activeMode = 'none';
   let audioCtx = null;
 
   function ensureYouTubeApi(cb) {
@@ -130,7 +132,7 @@
   function pickLocalVideoFile(callback) {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'video/*';
+    input.accept = 'video/*,audio/*';
     input.onchange = function (e) {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
@@ -224,7 +226,6 @@
     return getPlayerState() === 'playing';
   }
 
-  // Warm Stratocaster Neck-Pickup Web Audio Synthesizer
   function ensureAudioContext() {
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -241,21 +242,36 @@
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  function playGuitarNotes(midiCsv, targetCsv, techCsv, durationSec) {
+  function playGuitarNotesDetailed(
+    midiCsv,
+    targetMidiCsv,
+    techCsv,
+    vibHzCsv,
+    vibCentsCsv,
+    durationSec
+  ) {
     const ctx = ensureAudioContext();
     if (!ctx || !midiCsv) return;
 
     const midis = midiCsv.split(',').map(Number);
-    const targets = targetCsv ? targetCsv.split(',').map(Number) : [];
+    const targets = targetMidiCsv ? targetMidiCsv.split(',').map(Number) : [];
     const techs = techCsv ? techCsv.split(',') : [];
+    const vibHzs = vibHzCsv ? vibHzCsv.split(',').map(Number) : [];
+    const vibCentsList = vibCentsCsv ? vibCentsCsv.split(',').map(Number) : [];
+
     const now = ctx.currentTime;
-    const dur = Math.max(0.32, Math.min(durationSec || 1.0, 3.6));
+    const dur = Math.max(0.22, Math.min(durationSec || 0.85, 3.6));
 
     midis.forEach(function (midi, idx) {
       if (!midi || isNaN(midi)) return;
       const tech = techs[idx] || 'normal';
-      const targetMidi = targets[idx] || midi;
-      const startTime = now + idx * 0.018;
+      const targetMidi = !isNaN(targets[idx]) ? targets[idx] : midi;
+      const vibHz = !isNaN(vibHzs[idx]) && vibHzs[idx] > 0 ? vibHzs[idx] : 5.6;
+      const vibCents =
+        !isNaN(vibCentsList[idx]) && vibCentsList[idx] > 0
+          ? vibCentsList[idx]
+          : 0;
+      const startTime = now + idx * 0.014;
 
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
@@ -265,19 +281,21 @@
       const baseFreq = midiToFreq(midi);
       const targetFreq = midiToFreq(targetMidi);
 
-      if (tech === 'deadMute' || tech === 'rake') {
+      // Percussive mutes, rakes & 16th-note ghost brushes
+      if (tech === 'deadMute' || tech === 'rake' || tech === 'ghostNote') {
+        const isSoft = tech === 'ghostNote';
         osc1.type = 'triangle';
-        osc1.frequency.setValueAtTime(145 + idx * 32, startTime);
+        osc1.frequency.setValueAtTime(140 + idx * 32, startTime);
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(620, startTime);
+        filter.frequency.setValueAtTime(isSoft ? 480 : 660, startTime);
         gain.gain.setValueAtTime(0.001, startTime);
-        gain.gain.linearRampToValueAtTime(0.08, startTime + 0.007);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.06);
+        gain.gain.linearRampToValueAtTime(isSoft ? 0.045 : 0.085, startTime + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + (isSoft ? 0.045 : 0.065));
         osc1.connect(filter);
         filter.connect(gain);
         gain.connect(ctx.destination);
         osc1.start(startTime);
-        osc1.stop(startTime + 0.075);
+        osc1.stop(startTime + 0.08);
         return;
       }
 
@@ -293,76 +311,95 @@
         osc2.frequency.setValueAtTime(baseFreq * 1.0018, startTime);
       }
 
-      if (
+      // Expressive micro-intonation pitch curves
+      if (tech === 'bendQuarter') {
+        // Quick bluesy +50c curl
+        const curlTime = Math.min(0.14, dur * 0.45);
+        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + curlTime);
+        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + curlTime);
+      } else if (
         tech === 'bendHalf' ||
         tech === 'bendFull' ||
         tech === 'bendOneHalf'
       ) {
-        osc1.frequency.exponentialRampToValueAtTime(
-          targetFreq,
-          startTime + Math.min(0.24, dur * 0.4)
-        );
-        osc2.frequency.exponentialRampToValueAtTime(
-          targetFreq * 1.0018,
-          startTime + Math.min(0.24, dur * 0.4)
-        );
+        const bendTime = Math.min(0.24, dur * 0.42);
+        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + bendTime);
+        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + bendTime);
+      } else if (tech === 'bendAndRelease') {
+        const peakAt = Math.min(0.22, dur * 0.38);
+        const releaseAt = Math.min(0.48, dur * 0.8);
+        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + peakAt);
+        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + peakAt);
+        osc1.frequency.exponentialRampToValueAtTime(baseFreq, startTime + releaseAt);
+        osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.0018, startTime + releaseAt);
       } else if (tech === 'preBendRelease') {
         osc1.frequency.setValueAtTime(targetFreq, startTime);
         osc2.frequency.setValueAtTime(targetFreq * 1.0018, startTime);
-        osc1.frequency.exponentialRampToValueAtTime(
-          baseFreq,
-          startTime + Math.min(0.32, dur * 0.55)
-        );
-        osc2.frequency.exponentialRampToValueAtTime(
-          baseFreq * 1.0018,
-          startTime + Math.min(0.32, dur * 0.55)
-        );
+        const relAt = Math.min(0.32, dur * 0.6);
+        osc1.frequency.exponentialRampToValueAtTime(baseFreq, startTime + relAt);
+        osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.0018, startTime + relAt);
+      } else if (tech === 'graceSlideIn') {
+        // Quick 60ms slide-in from 2 semitones below
+        const belowFreq = midiToFreq(midi - 2);
+        osc1.frequency.setValueAtTime(belowFreq, startTime);
+        osc2.frequency.setValueAtTime(belowFreq * 1.0018, startTime);
+        osc1.frequency.exponentialRampToValueAtTime(baseFreq, startTime + 0.065);
+        osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.0018, startTime + 0.065);
       } else if (tech === 'slideUp' || tech === 'slideDown') {
-        osc1.frequency.exponentialRampToValueAtTime(
-          targetFreq,
-          startTime + Math.min(0.16, dur * 0.35)
-        );
-        osc2.frequency.exponentialRampToValueAtTime(
-          targetFreq * 1.0018,
-          startTime + Math.min(0.16, dur * 0.35)
-        );
-      } else if (tech === 'hammerOn' || tech === 'pullOff') {
-        const slurAt = startTime + Math.min(0.14, dur * 0.38);
+        const slideAt = Math.min(0.16, dur * 0.4);
+        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + slideAt);
+        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + slideAt);
+      } else if (tech === 'graceHammer' || tech === 'gracePull') {
+        // Lightning-fast 55ms 32nd-note grace flick
+        const slurAt = startTime + 0.055;
         osc1.frequency.setValueAtTime(targetFreq, slurAt);
         osc2.frequency.setValueAtTime(targetFreq * 1.0018, slurAt);
+      } else if (tech === 'hammerOn' || tech === 'pullOff') {
+        const slurAt = startTime + Math.min(0.13, dur * 0.38);
+        osc1.frequency.setValueAtTime(targetFreq, slurAt);
+        osc2.frequency.setValueAtTime(targetFreq * 1.0018, slurAt);
+      } else if (Math.abs(targetMidi - midi) > 0.05) {
+        // Subtle micro-intonation pitch lean (e.g. +35c blue 3rd)
+        osc1.frequency.exponentialRampToValueAtTime(targetFreq, startTime + 0.12);
+        osc2.frequency.exponentialRampToValueAtTime(targetFreq * 1.0018, startTime + 0.12);
       }
 
-      if (
+      // Expressive wrist vibrato LFO
+      const shouldVibrato =
+        vibCents > 0 ||
         tech === 'vibrato' ||
         tech === 'bendFull' ||
-        tech === 'bendOneHalf'
-      ) {
+        tech === 'bendOneHalf';
+      if (shouldVibrato && dur > 0.25) {
+        const centsDepth = vibCents > 0 ? vibCents : 22;
+        const freqDeviation = targetFreq * (Math.pow(2, centsDepth / 1200) - 1);
         const lfo = ctx.createOscillator();
         const lfoGain = ctx.createGain();
-        lfo.frequency.setValueAtTime(5.6, startTime);
-        lfoGain.gain.setValueAtTime(baseFreq * 0.012, startTime + 0.2);
+        lfo.frequency.setValueAtTime(vibHz, startTime);
+        lfoGain.gain.setValueAtTime(0.001, startTime + 0.14);
+        lfoGain.gain.linearRampToValueAtTime(freqDeviation, startTime + 0.28);
         lfo.connect(lfoGain);
         lfoGain.connect(osc1.frequency);
         lfoGain.connect(osc2.frequency);
-        lfo.start(startTime + 0.18);
+        lfo.start(startTime + 0.14);
         lfo.stop(startTime + dur);
       }
 
       filter.type = 'lowpass';
       filter.Q.setValueAtTime(1.4, startTime);
       filter.frequency.setValueAtTime(
-        tech === 'harmonic' ? 5200 : 2800,
+        tech === 'harmonic' ? 5200 : 2850,
         startTime
       );
-      filter.frequency.exponentialRampToValueAtTime(950, startTime + dur * 0.75);
+      filter.frequency.exponentialRampToValueAtTime(920, startTime + dur * 0.78);
 
       const peak = Math.min(0.14, 0.24 / Math.max(1, midis.length));
       const osc2Gain = ctx.createGain();
       osc2Gain.gain.setValueAtTime(tech === 'harmonic' ? 0.18 : 0.28, startTime);
 
       gain.gain.setValueAtTime(0.0008, startTime);
-      gain.gain.linearRampToValueAtTime(peak, startTime + 0.012);
-      gain.gain.exponentialRampToValueAtTime(peak * 0.45, startTime + 0.22);
+      gain.gain.linearRampToValueAtTime(peak, startTime + 0.011);
+      gain.gain.exponentialRampToValueAtTime(peak * 0.45, startTime + Math.min(0.2, dur * 0.45));
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
 
       osc1.connect(filter);
@@ -391,6 +428,6 @@
     getDuration: getDuration,
     getPlayerState: getPlayerState,
     isPlaying: isPlaying,
-    playGuitarNotes: playGuitarNotes,
+    playGuitarNotesDetailed: playGuitarNotesDetailed,
   };
 })();

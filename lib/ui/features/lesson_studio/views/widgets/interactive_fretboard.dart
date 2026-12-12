@@ -522,8 +522,22 @@ class _StratFretboardPainter extends CustomPainter {
           n.targetFret != n.fret &&
           (n.technique == GuitarTechnique.hammerOn ||
               n.technique == GuitarTechnique.pullOff ||
+              n.technique == GuitarTechnique.graceHammer ||
+              n.technique == GuitarTechnique.gracePull ||
               n.technique == GuitarTechnique.slideUp ||
               n.technique == GuitarTechnique.slideDown);
+
+      if (n.technique == GuitarTechnique.graceSlideIn && n.fret > 1) {
+        final fromX = _fretCenterX(neckRect, fretW, math.max(1, n.fret - 2));
+        canvas.drawLine(
+          Offset(fromX, startY),
+          Offset(startX, startY),
+          Paint()
+            ..color = color.withValues(alpha: 0.85)
+            ..strokeWidth = 2.0
+            ..strokeCap = StrokeCap.round,
+        );
+      }
 
       if (isSlurOrSlide) {
         final destX = _fretCenterX(neckRect, fretW, n.targetFret!);
@@ -533,17 +547,27 @@ class _StratFretboardPainter extends CustomPainter {
           ..strokeWidth = 2.1;
 
         Offset travelerPos;
-        if (n.technique == GuitarTechnique.hammerOn ||
-            n.technique == GuitarTechnique.pullOff) {
+        final isHammerOrPull =
+            n.technique == GuitarTechnique.hammerOn ||
+            n.technique == GuitarTechnique.pullOff ||
+            n.technique == GuitarTechnique.graceHammer ||
+            n.technique == GuitarTechnique.gracePull;
+        if (isHammerOrPull) {
           final ctrlX = (startX + destX) / 2;
           final ctrlY = startY - 22;
           final path = Path()
             ..moveTo(startX, startY - 9)
             ..quadraticBezierTo(ctrlX, ctrlY, destX, startY - 9);
           canvas.drawPath(path, arcPaint);
+          final arcLabel = switch (n.technique) {
+            GuitarTechnique.graceHammer => '^H',
+            GuitarTechnique.gracePull => '^P',
+            GuitarTechnique.hammerOn => 'H',
+            _ => 'P',
+          };
           _drawText(
             canvas,
-            n.technique == GuitarTechnique.hammerOn ? 'H' : 'P',
+            arcLabel,
             Offset(ctrlX, ctrlY - 2),
             color: color,
             fontSize: 9,
@@ -618,18 +642,32 @@ class _StratFretboardPainter extends CustomPainter {
         );
       }
 
-      if (n.technique == GuitarTechnique.bendHalf ||
+      if (n.technique == GuitarTechnique.bendQuarter ||
+          n.technique == GuitarTechnique.bendHalf ||
           n.technique == GuitarTechnique.bendFull ||
           n.technique == GuitarTechnique.bendOneHalf ||
+          n.technique == GuitarTechnique.bendAndRelease ||
           n.technique == GuitarTechnique.preBendRelease) {
         final bendReach = isPlaying
-            ? (n.technique == GuitarTechnique.preBendRelease
-                  ? (1.0 - eventProgress * 0.7).clamp(0.3, 1.0)
-                  : (0.35 + eventProgress * 0.65).clamp(0.35, 1.0))
-            : 1.0;
+            ? switch (n.technique) {
+                GuitarTechnique.preBendRelease =>
+                  (1.0 - eventProgress * 0.7).clamp(0.3, 1.0),
+                GuitarTechnique.bendAndRelease =>
+                  (0.3 + math.sin(eventProgress * math.pi) * 0.7).clamp(
+                    0.3,
+                    1.0,
+                  ),
+                GuitarTechnique.bendQuarter =>
+                  (0.35 + eventProgress * 0.45).clamp(0.35, 0.8),
+                _ => (0.35 + eventProgress * 0.65).clamp(0.35, 1.0),
+              }
+            : (n.technique == GuitarTechnique.bendQuarter ? 0.65 : 1.0);
 
+        final bendColor = n.technique == GuitarTechnique.bendQuarter
+            ? const Color(0xFFFF8A65)
+            : StudioColors.overdriveCrimson;
         final bendPaint = Paint()
-          ..color = StudioColors.overdriveCrimson
+          ..color = bendColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.3
           ..strokeCap = StrokeCap.round;
@@ -646,8 +684,9 @@ class _StratFretboardPainter extends CustomPainter {
           );
         canvas.drawPath(path, bendPaint);
 
-        // Arrowhead (downward for release, upward for bend)
-        if (n.technique == GuitarTechnique.preBendRelease) {
+        if (n.technique == GuitarTechnique.preBendRelease ||
+            (n.technique == GuitarTechnique.bendAndRelease &&
+                eventProgress > 0.5)) {
           canvas.drawLine(
             Offset(startX + 12, startY - 4),
             Offset(startX + 8, startY - 9),
@@ -672,9 +711,11 @@ class _StratFretboardPainter extends CustomPainter {
         }
 
         final bendBadge = switch (n.technique) {
+          GuitarTechnique.bendQuarter => '¼',
           GuitarTechnique.bendHalf => '½',
           GuitarTechnique.bendFull => 'FULL',
           GuitarTechnique.bendOneHalf => '1½',
+          GuitarTechnique.bendAndRelease => 'B→R',
           GuitarTechnique.preBendRelease => 'REL',
           _ => '',
         };
@@ -682,7 +723,7 @@ class _StratFretboardPainter extends CustomPainter {
           canvas,
           bendBadge,
           Offset(startX + 27, currentTopY + 3),
-          color: StudioColors.overdriveCrimson,
+          color: bendColor,
           fontSize: 8.5,
           fontWeight: FontWeight.w800,
         );
@@ -710,7 +751,21 @@ class _StratFretboardPainter extends CustomPainter {
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
       );
 
-      if (n.technique == GuitarTechnique.harmonic) {
+      if (n.technique == GuitarTechnique.ghostNote) {
+        canvas.drawCircle(
+          Offset(cx, cy),
+          8.0,
+          Paint()..color = StudioColors.parchment.withValues(alpha: 0.25),
+        );
+        canvas.drawCircle(
+          Offset(cx, cy),
+          8.0,
+          Paint()
+            ..color = StudioColors.parchment.withValues(alpha: 0.7)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      } else if (n.technique == GuitarTechnique.harmonic) {
         final diamond = Path()
           ..moveTo(cx, cy - 11)
           ..lineTo(cx + 11, cy)
@@ -726,10 +781,11 @@ class _StratFretboardPainter extends CustomPainter {
             ..strokeWidth = 1.4,
         );
       } else {
-        canvas.drawCircle(Offset(cx, cy), 10.5, Paint()..color = color);
+        final radius = n.isGraceNote ? 8.8 : 10.5;
+        canvas.drawCircle(Offset(cx, cy), radius, Paint()..color = color);
         canvas.drawCircle(
           Offset(cx, cy),
-          10.5,
+          radius,
           Paint()
             ..color = StudioColors.obsidian
             ..style = PaintingStyle.stroke
@@ -787,7 +843,8 @@ class _StratFretboardPainter extends CustomPainter {
 
   String _nodeLabelFor(GuitarNote n) {
     if (n.technique == GuitarTechnique.deadMute ||
-        n.technique == GuitarTechnique.rake) {
+        n.technique == GuitarTechnique.rake ||
+        n.technique == GuitarTechnique.ghostNote) {
       return 'X';
     }
     return switch (labelMode) {

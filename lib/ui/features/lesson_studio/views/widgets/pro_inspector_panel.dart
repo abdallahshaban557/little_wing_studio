@@ -9,6 +9,7 @@ import 'package:little_wing_studio/domain/models/song_section.dart';
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/pitch_intonation_ribbon.dart';
 
 class ProInspectorPanel extends StatefulWidget {
   const ProInspectorPanel({super.key, required this.viewModel});
@@ -75,6 +76,7 @@ class _ProInspectorPanelState extends State<ProInspectorPanel> {
                 ? _LiveNoteBreakdownView(
                     event: event,
                     section: section,
+                    eventProgress: vm.activeEventProgress,
                     useConcertPitchLabels: useConcert,
                     highlightedNote: vm.highlightedNote,
                     onAuditionNote: vm.auditionNote,
@@ -96,6 +98,7 @@ class _LiveNoteBreakdownView extends StatelessWidget {
   const _LiveNoteBreakdownView({
     required this.event,
     required this.section,
+    required this.eventProgress,
     required this.useConcertPitchLabels,
     required this.highlightedNote,
     required this.onAuditionNote,
@@ -103,6 +106,7 @@ class _LiveNoteBreakdownView extends StatelessWidget {
 
   final TabEvent event;
   final SongSection section;
+  final double eventProgress;
   final bool useConcertPitchLabels;
   final GuitarNote? highlightedNote;
   final ValueChanged<GuitarNote> onAuditionNote;
@@ -166,6 +170,22 @@ class _LiveNoteBreakdownView extends StatelessWidget {
                   height: 1.4,
                 ),
               ),
+              const SizedBox(height: 10),
+              PitchIntonationRibbon(
+                note: event.primaryExpressiveNote,
+                eventProgress: eventProgress,
+              ),
+              if (event.intonationSummary != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Intonation: ${event.intonationSummary!}',
+                  style: const TextStyle(
+                    color: StudioColors.amberGlow,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

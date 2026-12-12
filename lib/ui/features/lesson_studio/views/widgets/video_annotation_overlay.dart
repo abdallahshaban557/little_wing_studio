@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/views/widgets/pitch_intonation_ribbon.dart';
 
 class VideoAnnotationOverlay extends StatelessWidget {
   const VideoAnnotationOverlay({
@@ -327,7 +328,13 @@ class VideoAnnotationOverlay extends StatelessWidget {
                               ),
                             ),
                             if (!isCompact) ...[
-                              const SizedBox(width: 14),
+                              const SizedBox(width: 12),
+                              PitchIntonationRibbon(
+                                note: event.primaryExpressiveNote,
+                                eventProgress: eventProgress,
+                                compact: true,
+                              ),
+                              const SizedBox(width: 8),
                               // Active note pitch chips
                               Wrap(
                                 spacing: 4,

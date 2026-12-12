@@ -1,5 +1,5 @@
-/// Timestamped atomic note, double-stop, or chord embellishment event synced
-/// across the live performance video, fretboard, and scrolling tablature.
+/// Timestamped atomic note, grace-note ornament, double-stop, or chord event
+/// synced across the live performance video, fretboard, and scrolling tab.
 library;
 
 import 'guitar_note.dart';
@@ -21,6 +21,8 @@ class TabEvent {
     required this.proTip,
     this.sustainedNotes = const [],
     this.linkedFromPrevious = false,
+    this.isSubBeatOrnament = false,
+    this.intonationSummary,
     this.lyricCue,
     this.scaleName = 'E Minor Pentatonic',
     this.scalePitchClasses = const [4, 7, 9, 11, 2],
@@ -42,9 +44,17 @@ class TabEvent {
   /// bass or open low Eb pedal sustaining under an upper-string hammer-on).
   final List<GuitarNote> sustainedNotes;
 
-  /// True when this event is directly slurred/slid/bent out of the previous
-  /// event on a shared string, triggering visual tie connectors in the tab.
+  /// True when this event is slurred/slid/bent directly out of the previous
+  /// event on a shared string, triggering cross-column tie connectors.
   final bool linkedFromPrevious;
+
+  /// True for rapid 16th/32nd-note passing ornaments, grace hammers, and ghost
+  /// chucks so the tab renders tighter rhythmic spacing and micro-badges.
+  final bool isSubBeatOrnament;
+
+  /// Concise summary of Hendrix's micro-intonation on this beat (e.g.,
+  /// "+35¢ blue-3rd smear", "55ms grace hammer", "±32¢ wrist vibrato").
+  final String? intonationSummary;
 
   final VideoCallout callout;
   final HandTelemetry telemetry;
@@ -61,12 +71,29 @@ class TabEvent {
 
   bool containsTime(double seconds) => seconds >= startSec && seconds < endSec;
 
+  /// Primary expressive note driving the live Micro-Intonation Pitch Ribbon.
+  GuitarNote get primaryExpressiveNote {
+    for (final n in notes) {
+      if (n.pitchContour != PitchContourType.flat &&
+          n.pitchContour != PitchContourType.percussive) {
+        return n;
+      }
+    }
+    for (final n in notes) {
+      if (n.isAccent) return n;
+    }
+    return notes.first;
+  }
+
   /// Highest and lowest fretted positions (excluding open strings) to highlight
   /// Hendrix's current neck zone on the fretboard.
   (int, int) get neckPositionSpan {
     final fretted = <int>[
       for (final n in [...notes, ...sustainedNotes])
-        if (n.fret > 0 && n.technique != GuitarTechnique.deadMute) n.fret,
+        if (n.fret > 0 &&
+            n.technique != GuitarTechnique.deadMute &&
+            n.technique != GuitarTechnique.ghostNote)
+          n.fret,
       for (final n in notes)
         if (n.targetFret != null && n.targetFret! > 0) n.targetFret!,
     ];

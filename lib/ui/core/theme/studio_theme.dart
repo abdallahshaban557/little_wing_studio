@@ -47,15 +47,24 @@ abstract final class StudioColors {
   }) {
     return switch (technique) {
       GuitarTechnique.thumbBass => overdriveCrimson,
+      GuitarTechnique.bendQuarter => const Color(0xFFFF8A65),
       GuitarTechnique.bendHalf ||
       GuitarTechnique.bendFull ||
       GuitarTechnique.bendOneHalf ||
+      GuitarTechnique.bendAndRelease ||
       GuitarTechnique.preBendRelease => overdriveCrimson,
-      GuitarTechnique.hammerOn || GuitarTechnique.pullOff => valveCyan,
-      GuitarTechnique.slideUp || GuitarTechnique.slideDown => amberGlow,
+      GuitarTechnique.hammerOn ||
+      GuitarTechnique.pullOff ||
+      GuitarTechnique.graceHammer ||
+      GuitarTechnique.gracePull => valveCyan,
+      GuitarTechnique.slideUp ||
+      GuitarTechnique.slideDown ||
+      GuitarTechnique.graceSlideIn => amberGlow,
       GuitarTechnique.harmonic => harmonicViolet,
       GuitarTechnique.vibrato => emeraldPocket,
-      GuitarTechnique.deadMute || GuitarTechnique.rake => parchment,
+      GuitarTechnique.deadMute ||
+      GuitarTechnique.ghostNote ||
+      GuitarTechnique.rake => parchment,
       GuitarTechnique.normal => isAccent ? amberGold : const Color(0xFFD69A42),
     };
   }

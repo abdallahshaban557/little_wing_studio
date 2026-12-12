@@ -126,12 +126,12 @@ void main() {
       vm.toggleScaleGhost();
       expect(vm.state.showScaleGhost, isFalse);
 
-      vm.setSyncOffset(1.4);
-      expect(vm.state.syncOffsetSec, 1.4);
+      vm.setSyncOffset(0.15);
+      expect(vm.state.syncOffsetSec, 0.15);
     });
 
-    test('locks active event timestamp directly to external video head via Lock Sync', () {
-      final bridge = _FakeVideoBridge(embedded: true)..fakeTime = 5.4;
+    test('pins piecewise rubato warp anchors directly to external video head and resets cleanly', () {
+      final bridge = _FakeVideoBridge(embedded: true)..fakeTime = 47.2;
       final extVm = LessonStudioViewModel(
         repository: const LittleWingRepository(),
         videoBridge: bridge,
@@ -139,10 +139,19 @@ void main() {
       );
       addTearDown(extVm.dispose);
 
-      // User is on event 0 (startSec = 0.0) while video starts song at 5.4s.
-      extVm.lockActiveEventToVideoHead();
-      expect(extVm.state.syncOffsetSec, closeTo(-5.4, 0.01));
-      expect(extVm.state.activeEventIndex, 0);
+      // Jump to Verse 1 (scoreSec = 44.0) while video is at 47.2s, then pin anchor.
+      extVm.jumpToSection(extVm.sections[2]);
+      bridge.fakeTime = 47.2;
+      extVm.pinWarpAnchorAtVideoHead();
+
+      expect(extVm.state.userAnchorCount, 1);
+      expect(
+        extVm.state.warpMap.mediaToScore(47.2),
+        closeTo(extVm.activeEvent.startSec, 0.05),
+      );
+
+      extVm.resetWarpAnchors();
+      expect(extVm.state.userAnchorCount, 0);
     });
   });
 }

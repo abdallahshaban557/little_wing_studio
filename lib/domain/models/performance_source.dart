@@ -1,5 +1,8 @@
-/// Video / audio playback sources supported by Little Wing Studio.
+/// Video / audio playback sources supported by Little Wing Studio, each with
+/// its own calibrated live [AudioWarpMap].
 library;
+
+import 'audio_warp_map.dart';
 
 enum PerformanceMode { youtubeLive, localVideo, interactiveStage }
 
@@ -12,6 +15,7 @@ class PerformanceSource {
     required this.description,
     this.youtubeVideoId,
     this.defaultSyncOffsetSec = 0.0,
+    this.warpMap = AudioWarpMap.identity,
     this.localBlobUrl,
   });
 
@@ -22,6 +26,7 @@ class PerformanceSource {
   final String description;
   final String? youtubeVideoId;
   final double defaultSyncOffsetSec;
+  final AudioWarpMap warpMap;
   final String? localBlobUrl;
 
   /// Extracts a YouTube video ID from a full URL or bare 11-char ID.

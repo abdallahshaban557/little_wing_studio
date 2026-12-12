@@ -301,7 +301,7 @@ class TransportControlBar extends StatelessWidget {
                 ],
               ),
 
-              // Video Sync Offset Tuner + One-Click Lock Sync (YouTube / Local video)
+              // Multi-Anchor Audio Warp Sync Controls (±50ms + Pin Rubato Anchor)
               if (showSyncTuner)
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -313,7 +313,7 @@ class TransportControlBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'SYNC ${state.syncOffsetSec >= 0 ? '+' : ''}${state.syncOffsetSec.toStringAsFixed(1)}s',
+                      'SYNC ${state.syncOffsetSec >= 0 ? '+' : ''}${(state.syncOffsetSec * 1000).round()}ms',
                       style: const TextStyle(
                         fontFamily: StudioTheme.monoFamily,
                         color: StudioColors.parchment,
@@ -322,28 +322,40 @@ class TransportControlBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     _MiniPillButton(
-                      label: '-0.1',
-                      tooltip: 'Nudge notes 0.1s earlier',
+                      label: '-50ms',
+                      tooltip: 'Nudge notes 50ms earlier',
                       active: false,
                       onTap: () =>
-                          viewModel.setSyncOffset(state.syncOffsetSec - 0.1),
+                          viewModel.setSyncOffset(state.syncOffsetSec - 0.05),
                     ),
                     const SizedBox(width: 3),
                     _MiniPillButton(
-                      label: '+0.1',
-                      tooltip: 'Nudge notes 0.1s later',
+                      label: '+50ms',
+                      tooltip: 'Nudge notes 50ms later',
                       active: false,
                       onTap: () =>
-                          viewModel.setSyncOffset(state.syncOffsetSec + 0.1),
+                          viewModel.setSyncOffset(state.syncOffsetSec + 0.05),
                     ),
                     const SizedBox(width: 4),
                     _MiniPillButton(
-                      label: 'LOCK HERE',
-                      tooltip: 'Snap the active tab note directly to the video\'s current timestamp',
-                      active: state.syncOffsetSec.abs() > 0.05,
+                      label: state.userAnchorCount > 0
+                          ? 'PIN ANCHOR (${state.userAnchorCount})'
+                          : 'PIN ANCHOR',
+                      tooltip: 'Pin the current tab beat to the live video head (drop anchors on Intro, Verse, Solo to match live rubato)',
+                      active: state.userAnchorCount > 0,
                       accent: StudioColors.valveCyan,
-                      onTap: viewModel.lockActiveEventToVideoHead,
+                      onTap: viewModel.pinWarpAnchorAtVideoHead,
                     ),
+                    if (state.userAnchorCount > 0 ||
+                        state.syncOffsetSec.abs() > 0.01) ...[
+                      const SizedBox(width: 3),
+                      _MiniPillButton(
+                        label: 'RESET',
+                        tooltip: 'Reset sync offset and custom warp anchors',
+                        active: false,
+                        onTap: viewModel.resetWarpAnchors,
+                      ),
+                    ],
                   ],
                 ),
             ],
