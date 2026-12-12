@@ -8,9 +8,11 @@ library;
 
 import '../../domain/models/audio_warp_map.dart';
 import '../../domain/models/performance_source.dart';
+import '../../domain/models/poly_note.dart';
 import '../../domain/models/song_section.dart';
 import '../../domain/models/tab_event.dart';
 import 'rah_1969_measured_events.dart';
+import 'rah_1969_poly_notes.dart';
 
 class LittleWingRepository {
   const LittleWingRepository();
@@ -183,4 +185,8 @@ class LittleWingRepository {
   }
 
   List<TabEvent> getTabEvents() => buildMeasuredRah1969Events();
+
+  /// Independent per-string polyphonic lead-guitar notes with real acoustic
+  /// sustain durations for 60fps vsync fretboard & timeline tab rendering.
+  List<PolyNote> getPolyNotes() => buildRah1969PolyNotes();
 }

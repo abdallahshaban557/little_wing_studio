@@ -44,10 +44,6 @@ class VideoStagePanel extends StatelessWidget {
       );
     }
 
-    final progress = (state.positionSec / state.totalDurationSec).clamp(
-      0.0,
-      1.0,
-    );
     final badgeSubtitle = switch (source.mode) {
       PerformanceMode.directAudioStage =>
         'RAH \'69 Master Audio  /  0ms onset sync',
@@ -139,19 +135,28 @@ class VideoStagePanel extends StatelessWidget {
                     ),
                   ),
 
-                  // Thin 2px amber timeline progress line along bottom edge
+                  // Thin 2px amber timeline progress line driven smoothly by vsync playheadSec
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: Container(
-                      height: 2,
-                      color: Colors.white.withValues(alpha: 0.10),
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: progress,
-                        child: Container(color: StudioColors.amberGold),
-                      ),
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: viewModel.playheadSec,
+                      builder: (_, sec, _) {
+                        final liveProg = (sec / state.totalDurationSec).clamp(
+                          0.0,
+                          1.0,
+                        );
+                        return Container(
+                          height: 2,
+                          color: Colors.white.withValues(alpha: 0.10),
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: liveProg,
+                            child: Container(color: StudioColors.amberGold),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],

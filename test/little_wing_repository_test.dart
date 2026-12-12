@@ -147,6 +147,30 @@ void main() {
       expect(updated.mediaToScore(86.0), closeTo(80.0, 0.01));
     });
 
+    test('provides dense polyphonic per-string lead guitar tracks with genuine overlapping sustains', () {
+      final poly = repo.getPolyNotes();
+      expect(poly.length, greaterThanOrEqualTo(850));
+
+      var overlapCount = 0;
+      for (var i = 1; i < poly.length; i++) {
+        final prev = poly[i - 1];
+        final curr = poly[i];
+        expect(curr.startSec, greaterThanOrEqualTo(prev.startSec));
+        expect(curr.durationSec, greaterThan(0));
+        if (curr.startSec < prev.endSec &&
+            curr.stringNumber != prev.stringNumber) {
+          overlapCount++;
+        }
+        // Verify lead-guitar-only string bounds in Solos and Verses.
+        if (curr.startSec >= 102.0 && curr.startSec < 172.0) {
+          expect(curr.stringNumber, lessThanOrEqualTo(3));
+        } else if (curr.startSec >= 34.0 && curr.startSec < 102.0) {
+          expect(curr.stringNumber, lessThanOrEqualTo(4));
+        }
+      }
+      expect(overlapCount, greaterThan(150));
+    });
+
     test(
       'parses YouTube video IDs from standard, short, embed, and raw formats',
       () {

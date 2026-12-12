@@ -1,11 +1,18 @@
-/// Continuous 60 FPS time-proportional scrolling 6-string guitar tablature
-/// canvas with a fixed golden vertical playhead, horizontal sustain tails,
-/// measure barlines, chord markers (`| Em`, `| G`, `| Am`, `| C`), and
-/// click/drag time scrubbing.
+/// Continuous 60/120 FPS browser-vsync polyphonic scrolling 6-string guitar
+/// tablature canvas:
+/// - Repaints directly from [LessonStudioViewModel.playheadSec] with zero
+///   widget-tree rebuild overhead
+/// - Renders independent overlapping per-string [PolyNote] sustain tails
+///   (`5━━━━━━━━━`, `7━━━━`) crossing a fixed golden vertical playhead (`▼`)
+/// - Highlights active ringing notes in warm amber badges while dimming past
+///   notes and keeping upcoming notes crisp
+/// - Supports direct click-to-seek and smooth horizontal drag scrubbing
 library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:little_wing_studio/domain/models/poly_note.dart';
 import 'package:little_wing_studio/domain/models/tab_event.dart';
 import 'package:little_wing_studio/ui/core/theme/studio_theme.dart';
 import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
@@ -16,7 +23,7 @@ class SyncedTabViewer extends StatelessWidget {
 
   final LessonStudioViewModel viewModel;
 
-  static const double _pxPerSec = 148.0;
+  static const double _pxPerSec = 152.0;
   static const double _leftGutterW = 36.0;
   static const List<String> _ebStrings = ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
@@ -24,7 +31,6 @@ class SyncedTabViewer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
-    final events = viewModel.events;
     final strings = state.useConcertPitchLabels ? _ebStrings : _stdStrings;
 
     return Container(
@@ -39,26 +45,31 @@ class SyncedTabViewer extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTapUp: (details) {
               final dx = details.localPosition.dx - playheadX;
-              final targetSec = state.positionSec + dx / _pxPerSec;
+              final targetSec = viewModel.playheadSec.value + dx / _pxPerSec;
               viewModel.seekTo(targetSec, audition: !state.isPlaying);
             },
             onHorizontalDragUpdate: (details) {
               final deltaSec = -details.delta.dx / _pxPerSec;
-              viewModel.seekTo(state.positionSec + deltaSec, audition: false);
+              viewModel.seekTo(
+                viewModel.playheadSec.value + deltaSec,
+                audition: false,
+              );
             },
-            child: CustomPaint(
-              size: Size(width, 158),
-              painter: _TimelineTabPainter(
-                events: events,
-                positionSec: state.positionSec,
-                activeEventIndex: state.activeEventIndex,
-                loopEnabled: state.loopEnabled,
-                loopStartSec: state.loopStartSec,
-                loopEndSec: state.loopEndSec,
-                pxPerSec: _pxPerSec,
-                leftGutterW: _leftGutterW,
-                playheadX: playheadX,
-                stringLabels: strings,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                size: Size(width, 158),
+                painter: _PolyTimelineTabPainter(
+                  polyNotes: viewModel.polyNotes,
+                  chordEvents: viewModel.events,
+                  playheadSec: viewModel.playheadSec,
+                  loopEnabled: state.loopEnabled,
+                  loopStartSec: state.loopStartSec,
+                  loopEndSec: state.loopEndSec,
+                  pxPerSec: _pxPerSec,
+                  leftGutterW: _leftGutterW,
+                  playheadX: playheadX,
+                  stringLabels: strings,
+                ),
               ),
             ),
           );
@@ -68,11 +79,11 @@ class SyncedTabViewer extends StatelessWidget {
   }
 }
 
-class _TimelineTabPainter extends CustomPainter {
-  _TimelineTabPainter({
-    required this.events,
-    required this.positionSec,
-    required this.activeEventIndex,
+class _PolyTimelineTabPainter extends CustomPainter {
+  _PolyTimelineTabPainter({
+    required this.polyNotes,
+    required this.chordEvents,
+    required this.playheadSec,
     required this.loopEnabled,
     required this.loopStartSec,
     required this.loopEndSec,
@@ -80,11 +91,11 @@ class _TimelineTabPainter extends CustomPainter {
     required this.leftGutterW,
     required this.playheadX,
     required this.stringLabels,
-  });
+  }) : super(repaint: playheadSec);
 
-  final List<TabEvent> events;
-  final double positionSec;
-  final int activeEventIndex;
+  final List<PolyNote> polyNotes;
+  final List<TabEvent> chordEvents;
+  final ValueListenable<double> playheadSec;
   final bool loopEnabled;
   final double? loopStartSec;
   final double? loopEndSec;
@@ -100,8 +111,9 @@ class _TimelineTabPainter extends CustomPainter {
     final staffTop = topHeaderH + 8.0;
     final staffBottom = size.height - bottomPad;
     final stringSpacing = (staffBottom - staffTop) / 5;
+    final pos = playheadSec.value;
 
-    double timeToX(double sec) => playheadX + (sec - positionSec) * pxPerSec;
+    double timeToX(double sec) => playheadX + (sec - pos) * pxPerSec;
 
     // 1. Optional A-B Loop Highlight Region
     if (loopEnabled && loopStartSec != null && loopEndSec != null) {
@@ -115,7 +127,7 @@ class _TimelineTabPainter extends CustomPainter {
       }
     }
 
-    // 2. Six Horizontal Tab Stave Lines
+    // 2. Six Horizontal Stave Lines
     final linePaint = Paint()
       ..color = const Color(0xFF262A32)
       ..strokeWidth = 1.0;
@@ -124,128 +136,128 @@ class _TimelineTabPainter extends CustomPainter {
       canvas.drawLine(Offset(leftGutterW, y), Offset(size.width, y), linePaint);
     }
 
-    // 3. Determine Visible Time Range for Fast O(visible) Rendering
-    final minVisibleSec =
-        positionSec - (playheadX - leftGutterW) / pxPerSec - 1.5;
-    final maxVisibleSec =
-        positionSec + (size.width - playheadX) / pxPerSec + 1.0;
-
-    final startIdx = _lowerBound(minVisibleSec);
+    final minVisibleSec = pos - (playheadX - leftGutterW) / pxPerSec - 2.0;
+    final maxVisibleSec = pos + (size.width - playheadX) / pxPerSec + 1.0;
 
     canvas.save();
     canvas.clipRect(
       Rect.fromLTWH(leftGutterW, 0, size.width - leftGutterW, size.height),
     );
 
-    // Pass A: Measure Barlines, Chord Headers & Horizontal Sustain Duration Tails
+    // 3. Measure Barlines & Chord Change Headers (`| Em`, `| G`, `| Am`, `| C`)
     final barPaint = Paint()
-      ..color = const Color(0xFF313640)
+      ..color = const Color(0xFF303540)
       ..strokeWidth = 1.0;
-
-    for (var i = startIdx; i < events.length; i++) {
-      final ev = events[i];
+    for (var i = 0; i < chordEvents.length; i++) {
+      final ev = chordEvents[i];
+      if (ev.startSec < minVisibleSec - 1.0) continue;
       if (ev.startSec > maxVisibleSec) break;
+      final prevEv = i > 0 ? chordEvents[i - 1] : null;
+      final isBoundary =
+          prevEv == null ||
+          prevEv.measure != ev.measure ||
+          prevEv.chordSymbol != ev.chordSymbol;
+      if (!isBoundary) continue;
 
       final x = timeToX(ev.startSec);
-      final prevEv = i > 0 ? events[i - 1] : null;
-      final isNewMeasure = prevEv == null || prevEv.measure != ev.measure;
-      final isChordChange =
-          prevEv == null || prevEv.chordSymbol != ev.chordSymbol;
+      canvas.drawLine(
+        Offset(x - 10, staffTop - 4),
+        Offset(x - 10, staffBottom + 4),
+        barPaint,
+      );
+      canvas.drawLine(
+        Offset(x - 10, 6),
+        Offset(x - 10, 20),
+        Paint()
+          ..color = StudioColors.amberGold.withValues(alpha: 0.65)
+          ..strokeWidth = 1.2,
+      );
+      _drawText(
+        canvas,
+        _compactChord(ev.chordSymbol),
+        Offset(x - 4, 13),
+        color: StudioColors.amberGold.withValues(alpha: 0.90),
+        fontSize: 10.5,
+        fontWeight: FontWeight.w600,
+        alignLeft: true,
+      );
+    }
 
-      if (isNewMeasure || isChordChange) {
+    // 4. Polyphonic Notes Pass A: Overlapping Horizontal Sustain Duration Tails
+    final noteStartIdx = _lowerBound(minVisibleSec);
+    for (var i = noteStartIdx; i < polyNotes.length; i++) {
+      final n = polyNotes[i];
+      if (n.startSec > maxVisibleSec) break;
+      if (n.endSec < minVisibleSec) continue;
+
+      final x = timeToX(n.startSec);
+      final tailEndX = timeToX(n.endSec) - 4;
+      final y = staffTop + (n.stringNumber - 1) * stringSpacing;
+      final isRinging = n.startSec <= pos && pos < n.endSec;
+
+      if (tailEndX > x + 9) {
         canvas.drawLine(
-          Offset(x - 10, staffTop - 4),
-          Offset(x - 10, staffBottom + 4),
-          barPaint,
-        );
-        // Header vertical tick + chord label (`| Am`, `| C`, `| G`)
-        canvas.drawLine(
-          Offset(x - 10, 6),
-          Offset(x - 10, 20),
+          Offset(x + 8, y),
+          Offset(tailEndX, y),
           Paint()
-            ..color = StudioColors.amberGold.withValues(alpha: 0.65)
-            ..strokeWidth = 1.2,
+            ..color = isRinging
+                ? StudioColors.amberGold.withValues(alpha: 0.85)
+                : const Color(0xFF4B5260).withValues(alpha: 0.50)
+            ..strokeWidth = isRinging ? 1.8 : 1.1,
+        );
+      }
+    }
+
+    // 5. Polyphonic Notes Pass B: Note Fret Badges (cleanly above lines & tails)
+    for (var i = noteStartIdx; i < polyNotes.length; i++) {
+      final n = polyNotes[i];
+      if (n.startSec > maxVisibleSec) break;
+      if (n.endSec < minVisibleSec) continue;
+
+      final x = timeToX(n.startSec);
+      if (x < leftGutterW - 18 || x > size.width + 18) continue;
+
+      final y = staffTop + (n.stringNumber - 1) * stringSpacing;
+      final isRinging = n.startSec <= pos && pos < n.endSec;
+      final isPast = n.endSec <= pos;
+      final token = n.tabToken;
+      final pillW = math.max(16.5, token.length * 6.8 + 6.5);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(x, y), width: pillW, height: 16.0),
+        const Radius.circular(3.5),
+      );
+
+      if (isRinging) {
+        final isThumb = n.finger.index == 1;
+        canvas.drawRRect(
+          rect,
+          Paint()
+            ..color = isThumb ? StudioColors.thumbMint : StudioColors.amberGold,
         );
         _drawText(
           canvas,
-          _compactChord(ev.chordSymbol),
-          Offset(x - 4, 13),
-          color: StudioColors.amberGold.withValues(alpha: 0.90),
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          alignLeft: true,
+          token,
+          Offset(x, y),
+          color: const Color(0xFF14161A),
+          fontSize: 10.2,
+          fontWeight: FontWeight.w800,
+          mono: true,
         );
-      }
-
-      final isActive =
-          i == activeEventIndex ||
-          (ev.startSec <= positionSec && positionSec < ev.endSec);
-      final tailEndX = timeToX(ev.endSec) - 6;
-
-      for (final note in ev.notes) {
-        final y = staffTop + (note.stringNumber - 1) * stringSpacing;
-        if (tailEndX > x + 10) {
-          canvas.drawLine(
-            Offset(x + 9, y),
-            Offset(tailEndX, y),
-            Paint()
-              ..color = isActive
-                  ? StudioColors.amberGold.withValues(alpha: 0.85)
-                  : const Color(0xFF4C5361).withValues(alpha: 0.55)
-              ..strokeWidth = isActive ? 1.8 : 1.1,
-          );
-        }
+      } else {
+        canvas.drawRRect(rect, Paint()..color = StudioColors.tabSurface);
+        _drawText(
+          canvas,
+          token,
+          Offset(x, y),
+          color: isPast ? const Color(0xFF666C79) : const Color(0xFFDDE1E8),
+          fontSize: 10.2,
+          fontWeight: isPast ? FontWeight.w500 : FontWeight.w600,
+          mono: true,
+        );
       }
     }
 
-    // Pass B: Note Fret Badges (drawn cleanly on top of lines & tails)
-    for (var i = startIdx; i < events.length; i++) {
-      final ev = events[i];
-      if (ev.startSec > maxVisibleSec) break;
-      final x = timeToX(ev.startSec);
-      final isActive =
-          i == activeEventIndex ||
-          (ev.startSec <= positionSec && positionSec < ev.endSec);
-      final isPast = ev.endSec <= positionSec && !isActive;
-
-      for (final note in ev.notes) {
-        final y = staffTop + (note.stringNumber - 1) * stringSpacing;
-        final token = note.tabToken;
-        final pillW = math.max(17.0, token.length * 7.2 + 7.0);
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(x, y), width: pillW, height: 16.5),
-          const Radius.circular(3.5),
-        );
-
-        if (isActive) {
-          // Crisp warm-amber active badge matching the editorial reference
-          canvas.drawRRect(rect, Paint()..color = StudioColors.amberGold);
-          _drawText(
-            canvas,
-            token,
-            Offset(x, y),
-            color: const Color(0xFF14161A),
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            mono: true,
-          );
-        } else {
-          // Clean dark mask so the stave line breaks neatly around the fret number
-          canvas.drawRRect(rect, Paint()..color = StudioColors.tabSurface);
-          _drawText(
-            canvas,
-            token,
-            Offset(x, y),
-            color: isPast ? const Color(0xFF676D7A) : const Color(0xFFDDE1E8),
-            fontSize: 10.5,
-            fontWeight: isPast ? FontWeight.w500 : FontWeight.w600,
-            mono: true,
-          );
-        }
-      }
-    }
-
-    // 4. Fixed Golden Vertical Playhead Line + Top Triangle Marker
+    // 6. Fixed Golden Vertical Playhead Line + Top Triangle Marker
     canvas.drawLine(
       Offset(playheadX, 10),
       Offset(playheadX, size.height),
@@ -262,7 +274,7 @@ class _TimelineTabPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 5. Fixed Left `TAB` & String Tuning Gutter
+    // 7. Fixed Left `TAB` & String Tuning Gutter
     canvas.drawRect(
       Rect.fromLTWH(0, 0, leftGutterW, size.height),
       Paint()..color = StudioColors.tabSurface,
@@ -292,16 +304,16 @@ class _TimelineTabPainter extends CustomPainter {
 
   int _lowerBound(double minSec) {
     var lo = 0;
-    var hi = events.length - 1;
+    var hi = polyNotes.length;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
-      if (events[mid].endSec < minSec) {
+      if (polyNotes[mid].startSec < minSec) {
         lo = mid + 1;
       } else {
         hi = mid;
       }
     }
-    return math.max(0, lo - 2);
+    return math.max(0, lo - 18);
   }
 
   static String _compactChord(String raw) {
@@ -339,10 +351,8 @@ class _TimelineTabPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _TimelineTabPainter oldDelegate) {
-    return (oldDelegate.positionSec - positionSec).abs() > 0.002 ||
-        oldDelegate.activeEventIndex != activeEventIndex ||
-        oldDelegate.loopEnabled != loopEnabled ||
+  bool shouldRepaint(covariant _PolyTimelineTabPainter oldDelegate) {
+    return oldDelegate.loopEnabled != loopEnabled ||
         oldDelegate.loopStartSec != loopStartSec ||
         oldDelegate.loopEndSec != loopEndSec;
   }

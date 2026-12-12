@@ -1,11 +1,12 @@
 /// Editorial 4-band cinema layout for Little Wing Studio:
 /// 1. Top 50/50 Split: Live Hendrix Royal Albert Hall video (left) + warm cream
 ///    editorial coaching monograph card (right)
-/// 2. Full-width minimalist matte-graphite 18-fret fretboard
-/// 3. Full-width 60fps continuous time-proportional scrolling tablature
+/// 2. Full-width minimalist matte-graphite 18-fret fretboard (vsync GPU repaint)
+/// 3. Full-width 60/120fps continuous polyphonic scrolling tab (vsync GPU repaint)
 /// 4. Slim cinema transport & source control footer
 library;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,13 +18,50 @@ import 'widgets/synced_tab_viewer.dart';
 import 'widgets/transport_control_bar.dart';
 import 'widgets/video_stage_panel.dart';
 
-class LessonStudioScreen extends StatelessWidget {
+class LessonStudioScreen extends StatefulWidget {
   const LessonStudioScreen({super.key, required this.viewModel});
 
   final LessonStudioViewModel viewModel;
 
   @override
+  State<LessonStudioScreen> createState() => _LessonStudioScreenState();
+}
+
+class _LessonStudioScreenState extends State<LessonStudioScreen>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _vsyncTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.viewModel.setVsyncAttached(true);
+    _vsyncTicker = createTicker((_) => widget.viewModel.onVsyncFrame());
+    widget.viewModel.addListener(_syncTickerState);
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    final shouldTick =
+        widget.viewModel.state.isPlaying ||
+        widget.viewModel.isUsingExternalVideo;
+    if (shouldTick && !_vsyncTicker.isActive) {
+      _vsyncTicker.start();
+    } else if (!shouldTick && _vsyncTicker.isActive) {
+      _vsyncTicker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.viewModel.removeListener(_syncTickerState);
+    _vsyncTicker.dispose();
+    widget.viewModel.setVsyncAttached(false);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.space):
@@ -109,7 +147,6 @@ class _WideEditorialFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Fit cleanly in one full desktop viewport with zero scrolling whenever height >= 640
     final fitsViewport = availableHeight >= 640;
     final topSplit = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,

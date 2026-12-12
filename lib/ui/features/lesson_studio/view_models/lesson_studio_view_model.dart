@@ -13,6 +13,7 @@ import '../../../../data/services/video_bridge_service.dart';
 import '../../../../domain/models/guitar_note.dart';
 import '../../../../domain/models/performance_source.dart';
 import '../../../../domain/models/playback_state.dart';
+import '../../../../domain/models/poly_note.dart';
 import '../../../../domain/models/song_section.dart';
 import '../../../../domain/models/tab_event.dart';
 
@@ -25,6 +26,7 @@ class LessonStudioViewModel extends ChangeNotifier {
     _sources = _repository.getPerformanceSources();
     _sections = _repository.getSections();
     _events = _repository.getTabEvents();
+    _polyNotes = _repository.getPolyNotes();
 
     final initialSource = _videoBridge.supportsEmbeddedVideo
         ? _sources.first
@@ -57,7 +59,15 @@ class LessonStudioViewModel extends ChangeNotifier {
   late final List<PerformanceSource> _sources;
   late final List<SongSection> _sections;
   late final List<TabEvent> _events;
+  late final List<PolyNote> _polyNotes;
   late StudioPlaybackState _state;
+
+  /// Vsync-driven high-frequency playhead notifier consumed directly by
+  /// [CustomPainter] repaint listeners so the 60/120Hz scrolling tab and
+  /// fretboard never rebuild the surrounding widget tree or YouTube iframe.
+  final ValueNotifier<double> playheadSec = ValueNotifier<double>(0.0);
+  bool _vsyncAttached = false;
+  int _lastNotifiedWholeSec = 0;
 
   Timer? _clockTimer;
   DateTime? _lastTickAt;
@@ -78,7 +88,23 @@ class LessonStudioViewModel extends ChangeNotifier {
   List<PerformanceSource> get sources => _sources;
   List<SongSection> get sections => _sections;
   List<TabEvent> get events => _events;
+  List<PolyNote> get polyNotes => _polyNotes;
   GuitarNote? get highlightedNote => _highlightedNote;
+
+  /// Called by [LessonStudioScreen] when its browser-vsync [Ticker] attaches
+  /// so the fallback Dart [Timer] pauses and rendering stays 100% vsync-locked.
+  void setVsyncAttached(bool attached) {
+    _vsyncAttached = attached;
+    if (attached) {
+      _clockTimer?.cancel();
+      _clockTimer = null;
+    } else if (_state.isPlaying || isUsingExternalVideo) {
+      _startClock();
+    }
+  }
+
+  /// Invoked every browser `requestAnimationFrame` vsync tick (60–120Hz).
+  void onVsyncFrame() => _onClockTick();
 
   TabEvent get activeEvent =>
       _events[_state.activeEventIndex.clamp(0, _events.length - 1)];
@@ -365,6 +391,8 @@ class LessonStudioViewModel extends ChangeNotifier {
       activeEventIndex: nextIndex,
       selectedSectionId: nextSectionId,
     );
+    playheadSec.value = clamped;
+    _lastNotifiedWholeSec = clamped.floor();
 
     if (isUsingExternalVideo) {
       final mediaTarget = _mediaTimeForSongTime(clamped);
@@ -651,6 +679,7 @@ class LessonStudioViewModel extends ChangeNotifier {
       .clamp(0.0, _state.totalDurationSec);
 
   void _startClock() {
+    if (_vsyncAttached) return;
     if (_clockTimer != null && _clockTimer!.isActive) return;
     _clockTimer = Timer.periodic(
       const Duration(milliseconds: 16),
@@ -669,8 +698,8 @@ class LessonStudioViewModel extends ChangeNotifier {
     if (!_state.isPlaying) return;
 
     final dt = _lastTickAt == null
-        ? 0.022
-        : (now.difference(_lastTickAt!).inMicroseconds / 1e6).clamp(0.0, 0.25);
+        ? 0.016
+        : (now.difference(_lastTickAt!).inMicroseconds / 1e6).clamp(0.0, 0.12);
     _lastTickAt = now;
 
     var nextPos = _state.positionSec + dt * _state.playbackRate;
@@ -688,6 +717,7 @@ class LessonStudioViewModel extends ChangeNotifier {
         positionSec: _state.totalDurationSec,
         isPlaying: false,
       );
+      playheadSec.value = _state.totalDurationSec;
       _clockTimer?.cancel();
       _clockTimer = null;
       notifyListeners();
@@ -696,22 +726,32 @@ class LessonStudioViewModel extends ChangeNotifier {
 
     final nextIndex = _findEventIndexForTime(nextPos);
     final nextEvent = _events[nextIndex];
+    final structuralChange =
+        nextIndex != _state.activeEventIndex ||
+        nextEvent.sectionId != _state.selectedSectionId ||
+        nextPos.floor() != _lastNotifiedWholeSec;
+
     _state = _state.copyWith(
       positionSec: nextPos,
       activeEventIndex: nextIndex,
       selectedSectionId: nextEvent.sectionId,
     );
+    playheadSec.value = nextPos;
 
     if (_state.synthAudioEnabled) {
       _auditionEventIfNew(nextEvent);
     }
 
-    notifyListeners();
+    if (structuralChange) {
+      _lastNotifiedWholeSec = nextPos.floor();
+      notifyListeners();
+    }
   }
 
   void _syncFromExternalVideo(DateTime now) {
     final mediaState = _videoBridge.mediaState;
     final rawTime = _videoBridge.getCurrentTime();
+    final wasPlaying = _state.isPlaying;
     final suppressed =
         _suppressExternalOverrideUntil != null &&
         now.isBefore(_suppressExternalOverrideUntil!);
@@ -793,17 +833,27 @@ class LessonStudioViewModel extends ChangeNotifier {
 
     final nextIndex = _findEventIndexForTime(nextPos);
     final nextEvent = _events[nextIndex];
+    final structuralChange =
+        nextIndex != _state.activeEventIndex ||
+        nextEvent.sectionId != _state.selectedSectionId ||
+        nextPos.floor() != _lastNotifiedWholeSec ||
+        wasPlaying != _state.isPlaying;
+
     _state = _state.copyWith(
       positionSec: nextPos,
       activeEventIndex: nextIndex,
       selectedSectionId: nextEvent.sectionId,
     );
+    playheadSec.value = nextPos;
 
     if (_state.isPlaying && _state.synthAudioEnabled) {
       _auditionEventIfNew(nextEvent);
     }
 
-    notifyListeners();
+    if (structuralChange) {
+      _lastNotifiedWholeSec = nextPos.floor();
+      notifyListeners();
+    }
   }
 
   void _auditionEventIfNew(TabEvent event) {
@@ -837,6 +887,7 @@ class LessonStudioViewModel extends ChangeNotifier {
   void dispose() {
     _clockTimer?.cancel();
     _highlightClearTimer?.cancel();
+    playheadSec.dispose();
     super.dispose();
   }
 }
