@@ -165,6 +165,7 @@ class InteractiveFretboard extends StatelessWidget {
                   child: CustomPaint(
                     painter: _StratFretboardPainter(
                       event: event,
+                      previousEvent: viewModel.previousEvent,
                       upcomingEvent: state.showUpcomingGhost ? upcoming : null,
                       recentTrail: viewModel.recentTrailEvents,
                       eventProgress: viewModel.activeEventProgress,
@@ -252,6 +253,7 @@ class InteractiveFretboard extends StatelessWidget {
 class _StratFretboardPainter extends CustomPainter {
   _StratFretboardPainter({
     required this.event,
+    required this.previousEvent,
     required this.upcomingEvent,
     required this.recentTrail,
     required this.eventProgress,
@@ -264,6 +266,7 @@ class _StratFretboardPainter extends CustomPainter {
   });
 
   final TabEvent event;
+  final TabEvent? previousEvent;
   final TabEvent? upcomingEvent;
   final List<TabEvent> recentTrail;
   final double eventProgress;
@@ -399,11 +402,27 @@ class _StratFretboardPainter extends CustomPainter {
             : StudioColors.ivory.withValues(alpha: 0.32)
         ..strokeWidth = isStruck ? gauge + 0.7 : gauge;
 
-      canvas.drawLine(
-        Offset(neckRect.left - 4, y),
-        Offset(neckRect.right, y),
-        stringPaint,
-      );
+      if (isStruck && isPlaying && eventProgress < 0.72) {
+        // Live damped string vibration on the exact plucked string(s)
+        final vibAmp = (1.0 - eventProgress / 0.72) * 2.4;
+        final vibPath = Path()..moveTo(neckRect.left - 4, y);
+        const segs = 28;
+        final spanW = neckRect.right - (neckRect.left - 4);
+        for (var k = 1; k <= segs; k++) {
+          final frac = k / segs;
+          final x = (neckRect.left - 4) + spanW * frac;
+          final env = math.sin(frac * math.pi);
+          final wave = math.sin(frac * math.pi * 6 + eventProgress * 28.0);
+          vibPath.lineTo(x, y + env * wave * vibAmp);
+        }
+        canvas.drawPath(vibPath, stringPaint..style = PaintingStyle.stroke);
+      } else {
+        canvas.drawLine(
+          Offset(neckRect.left - 4, y),
+          Offset(neckRect.right, y),
+          stringPaint,
+        );
+      }
 
       _drawText(
         canvas,
@@ -489,35 +508,36 @@ class _StratFretboardPainter extends CustomPainter {
       }
     }
 
-    // 8. Sustained Ringing Bass / Pedal Notes from Previous Beat ("HOLD")
+    // 8. Sustained Ringing Bass / Held Left-Hand Chord Fingers ("HOLD")
     for (final sNote in event.sustainedNotes) {
       if (activeStringSet.contains(sNote.stringNumber)) continue;
       final cx = _fretCenterX(neckRect, fretW, sNote.fret);
       final cy = neckRect.top + (sNote.stringNumber - 1) * stringSpacing;
+      final isBassHold = sNote.stringNumber >= 5;
       final holdColor = sNote.finger == FretFinger.thumb
           ? StudioColors.overdriveCrimson
           : StudioColors.amberGold;
 
       canvas.drawCircle(
         Offset(cx, cy),
-        10.0,
-        Paint()..color = holdColor.withValues(alpha: 0.22),
+        isBassHold ? 10.0 : 8.2,
+        Paint()..color = holdColor.withValues(alpha: isBassHold ? 0.22 : 0.11),
       );
       canvas.drawCircle(
         Offset(cx, cy),
-        10.0,
+        isBassHold ? 10.0 : 8.2,
         Paint()
-          ..color = holdColor.withValues(alpha: 0.85)
+          ..color = holdColor.withValues(alpha: isBassHold ? 0.80 : 0.45)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6,
+          ..strokeWidth = isBassHold ? 1.5 : 1.1,
       );
       _drawText(
         canvas,
         _nodeLabelFor(sNote),
         Offset(cx, cy),
-        color: holdColor,
-        fontSize: 9.5,
-        fontWeight: FontWeight.w800,
+        color: holdColor.withValues(alpha: isBassHold ? 0.92 : 0.65),
+        fontSize: isBassHold ? 9.5 : 8.0,
+        fontWeight: FontWeight.w700,
         mono: true,
       );
       if (sNote.stringNumber == 6) {
@@ -529,6 +549,87 @@ class _StratFretboardPainter extends CustomPainter {
           fontSize: 7.5,
           fontWeight: FontWeight.w800,
         );
+      }
+    }
+
+    // 9a. Cross-Event Connected Slur / Slide Motion (from previousEvent -> activeEvent)
+    // When consecutive single-note events represent a hammer-on, pull-off, or
+    // slide on the same string, draw the live arc directly from the origin fret
+    // to the freshly attacked fret so the guitarist sees the exact finger travel.
+    if (event.linkedFromPrevious && previousEvent != null) {
+      final prevByString = {
+        for (final pn in previousEvent!.notes) pn.stringNumber: pn,
+      };
+      final linkPhase = isPlaying
+          ? (eventProgress / 0.50).clamp(0.0, 1.0)
+          : 1.0;
+
+      for (final n in event.notes) {
+        final prevN = prevByString[n.stringNumber];
+        if (prevN == null || prevN.fret == n.fret) continue;
+
+        final fromX = _fretCenterX(neckRect, fretW, prevN.fret);
+        final toX = _fretCenterX(neckRect, fretW, n.fret);
+        final y = neckRect.top + (n.stringNumber - 1) * stringSpacing;
+        final color = StudioColors.techniqueColor(
+          n.technique,
+          isAccent: n.isAccent,
+        );
+        final isSlide =
+            n.technique == GuitarTechnique.slideUp ||
+            n.technique == GuitarTechnique.slideDown ||
+            n.technique == GuitarTechnique.graceSlideIn;
+
+        // Subtle origin-fret anchor ring
+        canvas.drawCircle(
+          Offset(fromX, y),
+          7.5,
+          Paint()
+            ..color = color.withValues(alpha: 0.35)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+
+        final arcPaint = Paint()
+          ..color = color.withValues(alpha: 0.90)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round;
+
+        Offset beadPos;
+        if (isSlide) {
+          canvas.drawLine(Offset(fromX, y), Offset(toX, y), arcPaint);
+          beadPos = Offset(fromX + (toX - fromX) * linkPhase, y);
+        } else {
+          final ctrlX = (fromX + toX) / 2;
+          final ctrlY = y - 22;
+          final path = Path()
+            ..moveTo(fromX, y - 8)
+            ..quadraticBezierTo(ctrlX, ctrlY, toX, y - 8);
+          canvas.drawPath(path, arcPaint);
+          final slurBadge = n.fret > prevN.fret ? 'H' : 'P';
+          _drawText(
+            canvas,
+            slurBadge,
+            Offset(ctrlX, ctrlY - 3),
+            color: color,
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+          );
+          final inv = 1.0 - linkPhase;
+          beadPos = Offset(
+            inv * inv * fromX +
+                2 * inv * linkPhase * ctrlX +
+                linkPhase * linkPhase * toX,
+            inv * inv * (y - 8) +
+                2 * inv * linkPhase * ctrlY +
+                linkPhase * linkPhase * (y - 8),
+          );
+        }
+
+        if (isPlaying && linkPhase < 0.95) {
+          canvas.drawCircle(beadPos, 4.2, Paint()..color = StudioColors.ivory);
+        }
       }
     }
 
@@ -772,6 +873,19 @@ class _StratFretboardPainter extends CustomPainter {
         isAccent: n.isAccent,
       );
 
+      // Expanding attack ripple ring right on note onset for instant visual pop
+      if (isPlaying && eventProgress < 0.55) {
+        final rippleFrac = (eventProgress / 0.55).clamp(0.0, 1.0);
+        canvas.drawCircle(
+          Offset(cx, cy),
+          10.5 + rippleFrac * 12.0,
+          Paint()
+            ..color = color.withValues(alpha: (1.0 - rippleFrac) * 0.72)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8,
+        );
+      }
+
       // Soft ambient attack glow
       canvas.drawCircle(
         Offset(cx, cy),
@@ -931,6 +1045,7 @@ class _StratFretboardPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StratFretboardPainter oldDelegate) {
     return oldDelegate.event.id != event.id ||
+        oldDelegate.previousEvent?.id != previousEvent?.id ||
         (oldDelegate.eventProgress - eventProgress).abs() > 0.015 ||
         oldDelegate.isPlaying != isPlaying ||
         oldDelegate.highlightedNote != highlightedNote ||

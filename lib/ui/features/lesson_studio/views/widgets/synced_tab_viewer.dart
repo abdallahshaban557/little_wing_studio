@@ -332,7 +332,7 @@ class _TabEventColumn extends StatelessWidget {
                     children: List.generate(6, (idx) {
                       final stringNum = idx + 1;
                       final note = notesByString[stringNum];
-                      final sustained = note == null
+                      final sustained = note == null && stringNum >= 5
                           ? sustainedByString[stringNum]
                           : null;
                       final linkOut =

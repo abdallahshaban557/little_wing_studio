@@ -26,12 +26,12 @@ void main() {
       expect(find.byType(PitchIntonationRibbon), findsWidgets);
 
       // Initial atomic event 1 visible in overlay & inspector
-      expect(find.textContaining('Em • Str 2 Fr 0'), findsWidgets);
+      expect(find.textContaining('Em • Percussive Muted Rake'), findsWidgets);
 
       // Step to next note via transport Next button
       await tester.tap(find.byIcon(Icons.skip_next_rounded));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Em • Str 3 Fr 0'), findsWidgets);
+      expect(find.textContaining('Em • High G Bell Accent'), findsWidgets);
 
       // Switch to Chapters tab and verify all 7 DSP-measured chapters including Finale & Coda
       await tester.tap(find.text('Chapters (7)'));
