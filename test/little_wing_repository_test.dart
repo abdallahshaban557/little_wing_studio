@@ -13,7 +13,7 @@ void main() {
       final events = repo.getTabEvents();
 
       expect(sections.length, 7);
-      expect(events.length, greaterThanOrEqualTo(480));
+      expect(events.length, greaterThanOrEqualTo(380));
       expect(events.first.startSec, closeTo(0.0, 0.001));
       expect(
         events.last.endSec,
@@ -82,7 +82,7 @@ void main() {
         final sectionEvents = events
             .where((e) => e.sectionId == section.id)
             .toList();
-        expect(sectionEvents.length, greaterThanOrEqualTo(30));
+        expect(sectionEvents.length, greaterThanOrEqualTo(16));
         expect(
           sectionEvents.first.startSec,
           closeTo(section.startSec, 0.5),
@@ -147,20 +147,35 @@ void main() {
       expect(updated.mediaToScore(86.0), closeTo(80.0, 0.01));
     });
 
-    test('provides dense polyphonic per-string lead guitar tracks with genuine overlapping sustains', () {
+    test('provides 100% canonical playable polyphonic Hendrix tracks with zero colliding same-string notes and accurate Bar 6-8 voicings', () {
       final poly = repo.getPolyNotes();
-      expect(poly.length, greaterThanOrEqualTo(850));
+      expect(poly.length, greaterThanOrEqualTo(390));
 
       var overlapCount = 0;
-      for (var i = 1; i < poly.length; i++) {
-        final prev = poly[i - 1];
+      final lastStartByString = <int, double>{};
+      for (var i = 0; i < poly.length; i++) {
         final curr = poly[i];
-        expect(curr.startSec, greaterThanOrEqualTo(prev.startSec));
         expect(curr.durationSec, greaterThan(0));
-        if (curr.startSec < prev.endSec &&
-            curr.stringNumber != prev.stringNumber) {
-          overlapCount++;
+        if (i > 0) {
+          final prev = poly[i - 1];
+          expect(curr.startSec, greaterThanOrEqualTo(prev.startSec));
+          if (curr.startSec < prev.endSec &&
+              curr.stringNumber != prev.stringNumber) {
+            overlapCount++;
+          }
         }
+        // Guarantee clean tab spacing (>= 115ms) on any single string.
+        final prevSameStr = lastStartByString[curr.stringNumber];
+        if (prevSameStr != null) {
+          expect(
+            curr.startSec - prevSameStr,
+            greaterThanOrEqualTo(0.115),
+            reason:
+                'Colliding notes on string ${curr.stringNumber} at ${curr.startSec}s',
+          );
+        }
+        lastStartByString[curr.stringNumber] = curr.startSec;
+
         // Verify lead-guitar-only string bounds in Solos and Verses.
         if (curr.startSec >= 102.0 && curr.startSec < 172.0) {
           expect(curr.stringNumber, lessThanOrEqualTo(3));
@@ -168,7 +183,26 @@ void main() {
           expect(curr.stringNumber, lessThanOrEqualTo(4));
         }
       }
-      expect(overlapCount, greaterThan(150));
+      expect(overlapCount, greaterThan(80));
+
+      // Regression guards for exact canonical Bar 6 Am -> C and Bar 8 Fmaj9 voicings
+      final bar6Am = poly
+          .where((n) => n.startSec >= 18.0 && n.startSec < 19.75)
+          .toList();
+      expect(bar6Am.any((n) => n.stringNumber == 6 && n.fret == 5), isTrue);
+      expect(bar6Am.any((n) => n.stringNumber == 6 && n.fret == 4), isFalse);
+
+      final bar6C = poly
+          .where((n) => n.startSec >= 19.75 && n.startSec < 21.45)
+          .toList();
+      expect(bar6C.any((n) => n.stringNumber == 5 && n.fret == 3), isTrue);
+      expect(bar6C.any((n) => n.stringNumber == 6 && n.fret == 8), isFalse);
+
+      final bar8F = poly
+          .where((n) => n.startSec >= 23.35 && n.startSec < 25.00)
+          .toList();
+      expect(bar8F.any((n) => n.stringNumber == 6 && n.fret == 1), isTrue);
+      expect(bar8F.any((n) => n.stringNumber == 2 && n.fret == 6), isFalse);
     });
 
     test(

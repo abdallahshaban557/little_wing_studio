@@ -23,7 +23,7 @@ class SyncedTabViewer extends StatelessWidget {
 
   final LessonStudioViewModel viewModel;
 
-  static const double _pxPerSec = 152.0;
+  static const double _pxPerSec = 176.0;
   static const double _leftGutterW = 36.0;
   static const List<String> _ebStrings = ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
@@ -208,20 +208,25 @@ class _PolyTimelineTabPainter extends CustomPainter {
       }
     }
 
-    // 5. Polyphonic Notes Pass B: Note Fret Badges (cleanly above lines & tails)
+    // 5. Polyphonic Notes Pass B: Note Fret Badges with anti-collision guard
+    final lastRightXByString = List<double>.filled(7, -1e9);
     for (var i = noteStartIdx; i < polyNotes.length; i++) {
       final n = polyNotes[i];
       if (n.startSec > maxVisibleSec) break;
       if (n.endSec < minVisibleSec) continue;
 
-      final x = timeToX(n.startSec);
-      if (x < leftGutterW - 18 || x > size.width + 18) continue;
+      final rawX = timeToX(n.startSec);
+      if (rawX < leftGutterW - 18 || rawX > size.width + 18) continue;
 
       final y = staffTop + (n.stringNumber - 1) * stringSpacing;
       final isRinging = n.startSec <= pos && pos < n.endSec;
       final isPast = n.endSec <= pos;
       final token = n.tabToken;
-      final pillW = math.max(16.5, token.length * 6.8 + 6.5);
+      final pillW = math.max(17.0, token.length * 7.0 + 7.0);
+      final minX = lastRightXByString[n.stringNumber] + pillW / 2 + 3.0;
+      final x = math.max(rawX, minX);
+      lastRightXByString[n.stringNumber] = x + pillW / 2;
+
       final rect = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(x, y), width: pillW, height: 16.0),
         const Radius.circular(3.5),
