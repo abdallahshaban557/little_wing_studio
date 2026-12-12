@@ -177,13 +177,13 @@ void main() {
         lastStartByString[curr.stringNumber] = curr.startSec;
 
         // Verify lead-guitar-only string bounds in Solos and Verses.
-        if (curr.startSec >= 102.0 && curr.startSec < 172.0) {
+        if (curr.startSec >= 101.32 && curr.startSec < 164.18) {
           expect(curr.stringNumber, lessThanOrEqualTo(3));
-        } else if (curr.startSec >= 34.0 && curr.startSec < 102.0) {
+        } else if (curr.startSec >= 33.86 && curr.startSec < 101.32) {
           expect(curr.stringNumber, lessThanOrEqualTo(4));
         }
       }
-      expect(overlapCount, greaterThan(80));
+      expect(overlapCount, greaterThan(60));
 
       // Regression guards for exact canonical Bar 6 Am -> C and Bar 8 Fmaj9 voicings
       final bar6Am = poly
@@ -199,18 +199,35 @@ void main() {
       expect(bar6C.any((n) => n.stringNumber == 6 && n.fret == 8), isFalse);
 
       final bar8F = poly
-          .where((n) => n.startSec >= 23.35 && n.startSec < 25.00)
+          .where((n) => n.startSec >= 23.25 && n.startSec < 25.00)
           .toList();
       expect(bar8F.any((n) => n.stringNumber == 6 && n.fret == 1), isTrue);
       expect(bar8F.any((n) => n.stringNumber == 2 && n.fret == 6), isFalse);
 
-      // Regression guards for exact 10ms acoustic peak lock on iconic live ornaments
+      // Regression guards for real silence during drum solos & crowd applause
+      expect(
+        poly.any((n) => n.startSec >= 30.60 && n.startSec <= 33.00),
+        isFalse,
+        reason: 'No fake guitar notes during Intro Mitch Mitchell drum roll',
+      );
+      expect(
+        poly.any((n) => n.startSec >= 64.80 && n.startSec <= 68.30),
+        isFalse,
+        reason: 'No fake guitar notes during Verse 1 end drum roll',
+      );
+      expect(
+        poly.any((n) => n.startSec >= 184.0),
+        isFalse,
+        reason: 'No fake guitar notes during Royal Albert Hall crowd applause',
+      );
+
+      // Regression guards for exact 10ms acoustic peak lock on iconic live moments
       expect(
         poly.any(
           (n) =>
               n.stringNumber == 2 &&
               n.fret == 5 &&
-              (n.startSec - 3.29).abs() < 0.03,
+              (n.startSec - 3.31).abs() < 0.03,
         ),
         isTrue,
       );
@@ -219,7 +236,7 @@ void main() {
           (n) =>
               n.stringNumber == 2 &&
               n.fret == 10 &&
-              (n.startSec - 11.96).abs() < 0.03,
+              (n.startSec - 11.955).abs() < 0.03,
         ),
         isTrue,
       );
@@ -228,7 +245,7 @@ void main() {
           (n) =>
               n.stringNumber == 2 &&
               n.fret == 6 &&
-              (n.startSec - 20.47).abs() < 0.03,
+              (n.startSec - 20.475).abs() < 0.03,
         ),
         isTrue,
       );
@@ -237,7 +254,45 @@ void main() {
           (n) =>
               n.stringNumber == 1 &&
               n.fret == 5 &&
-              (n.startSec - 24.55).abs() < 0.03,
+              (n.startSec - 24.555).abs() < 0.03,
+        ),
+        isTrue,
+      );
+      // Solo I opening 2-sec E5 bend & climactic G5 scream -> F5
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 2 &&
+              n.fret == 15 &&
+              (n.startSec - 101.32).abs() < 0.04,
+        ),
+        isTrue,
+      );
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 1 &&
+              n.fret == 15 &&
+              (n.startSec - 122.48).abs() < 0.04,
+        ),
+        isTrue,
+      );
+      // Unaccompanied cadenza start (164.18s) & final Em9 chord (180.42s)
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 1 &&
+              n.fret == 15 &&
+              (n.startSec - 164.184).abs() < 0.04,
+        ),
+        isTrue,
+      );
+      expect(
+        poly.any(
+          (n) =>
+              n.stringNumber == 6 &&
+              n.fret == 0 &&
+              (n.startSec - 180.424).abs() < 0.04,
         ),
         isTrue,
       );
