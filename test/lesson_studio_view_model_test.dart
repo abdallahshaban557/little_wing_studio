@@ -1,0 +1,120 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:little_wing_studio/data/repositories/little_wing_repository.dart';
+import 'package:little_wing_studio/data/services/guitar_synth_service.dart';
+import 'package:little_wing_studio/data/services/video_bridge_service.dart';
+import 'package:little_wing_studio/domain/models/guitar_note.dart';
+import 'package:little_wing_studio/domain/models/playback_state.dart';
+import 'package:little_wing_studio/ui/features/lesson_studio/view_models/lesson_studio_view_model.dart';
+
+class _FakeVideoBridge implements VideoBridgeService {
+  bool playing = false;
+  double seekedTo = 0;
+  double rate = 1.0;
+
+  @override
+  bool get supportsEmbeddedVideo => false;
+
+  @override
+  Widget buildYoutubeView({required String videoId}) => const SizedBox.shrink();
+
+  @override
+  Widget buildLocalVideoView({required String blobUrl}) =>
+      const SizedBox.shrink();
+
+  @override
+  void pickLocalVideoFile(
+    void Function(String blobUrl, String fileName) onPicked,
+  ) {}
+
+  @override
+  void play() => playing = true;
+
+  @override
+  void pause() => playing = false;
+
+  @override
+  void seekTo(double seconds) => seekedTo = seconds;
+
+  @override
+  void setPlaybackRate(double r) => rate = r;
+
+  @override
+  double? getCurrentTime() => null;
+
+  @override
+  bool get isMediaPlaying => playing;
+}
+
+class _FakeSynthService implements GuitarSynthService {
+  final List<List<GuitarNote>> playedBatches = [];
+
+  @override
+  void playNotes(List<GuitarNote> notes, {double durationSec = 1.2}) {
+    playedBatches.add(notes);
+  }
+}
+
+void main() {
+  group('LessonStudioViewModel', () {
+    late _FakeSynthService synth;
+    late LessonStudioViewModel vm;
+
+    setUp(() {
+      synth = _FakeSynthService();
+      vm = LessonStudioViewModel(
+        repository: const LittleWingRepository(),
+        videoBridge: _FakeVideoBridge(),
+        synthService: synth,
+      );
+    });
+
+    tearDown(() {
+      vm.dispose();
+    });
+
+    test('steps note-by-note forward and backward with synth auditioning', () {
+      expect(vm.state.activeEventIndex, 0);
+      vm.stepNextEvent();
+      expect(vm.state.activeEventIndex, 1);
+      expect(synth.playedBatches.length, 1);
+
+      vm.stepNextEvent();
+      expect(vm.state.activeEventIndex, 2);
+
+      vm.stepPreviousEvent();
+      expect(vm.state.activeEventIndex, 1);
+    });
+
+    test('jumps and loops sections cleanly', () {
+      final solo = vm.sections.last;
+      vm.loopSection(solo);
+
+      expect(vm.state.loopEnabled, isTrue);
+      expect(vm.state.loopStartSec, solo.startSec);
+      expect(vm.state.loopEndSec, solo.endSec);
+      expect(vm.state.selectedSectionId, solo.id);
+
+      vm.clearLoop();
+      expect(vm.state.loopEnabled, isFalse);
+      expect(vm.state.loopStartSec, isNull);
+    });
+
+    test('toggles display preferences and playback rate', () {
+      vm.setPlaybackRate(0.5);
+      expect(vm.state.playbackRate, 0.5);
+
+      vm.setFretLabelMode(FretLabelMode.interval);
+      expect(vm.state.fretLabelMode, FretLabelMode.interval);
+
+      vm.toggleVideoAnnotations();
+      expect(vm.state.showVideoAnnotations, isFalse);
+
+      vm.toggleScaleGhost();
+      expect(vm.state.showScaleGhost, isFalse);
+
+      vm.setSyncOffset(1.4);
+      expect(vm.state.syncOffsetSec, 1.4);
+    });
+  });
+}
