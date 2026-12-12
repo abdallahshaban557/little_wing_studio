@@ -7,6 +7,9 @@ class _StubVideoBridgeService implements VideoBridgeService {
   bool get supportsEmbeddedVideo => false;
 
   @override
+  void mountDirectAudio(String audioUrl) {}
+
+  @override
   Widget buildYoutubeView({required String videoId}) => const SizedBox.shrink();
 
   @override

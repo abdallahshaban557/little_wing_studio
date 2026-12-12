@@ -42,6 +42,10 @@ class LessonStudioViewModel extends ChangeNotifier {
     );
 
     if (_videoBridge.supportsEmbeddedVideo) {
+      if (initialSource.mode == PerformanceMode.directAudioStage &&
+          initialSource.directAudioUrl != null) {
+        _videoBridge.mountDirectAudio(initialSource.directAudioUrl!);
+      }
       _startClock();
     }
   }
@@ -84,6 +88,23 @@ class LessonStudioViewModel extends ChangeNotifier {
   TabEvent? get upcomingEvent => _state.activeEventIndex + 1 < _events.length
       ? _events[_state.activeEventIndex + 1]
       : null;
+
+  /// Up to 2 recently attacked events within the last 0.75s for fretboard
+  /// comet-trail decay during rapid single-note cascades.
+  List<TabEvent> get recentTrailEvents {
+    final idx = _state.activeEventIndex;
+    final pos = _state.positionSec;
+    final trail = <TabEvent>[];
+    for (var offset = 1; offset <= 2; offset++) {
+      final prevIdx = idx - offset;
+      if (prevIdx < 0) break;
+      final prev = _events[prevIdx];
+      if (pos - prev.startSec <= 0.75) {
+        trail.add(prev);
+      }
+    }
+    return trail;
+  }
 
   SongSection get activeSection {
     return _sections.firstWhere(
@@ -204,8 +225,16 @@ class LessonStudioViewModel extends ChangeNotifier {
     seekToEvent(prevIdx, audition: true);
   }
 
+  double _firstEventStartForSection(SongSection section) {
+    final idx = _events.indexWhere((e) => e.sectionId == section.id);
+    return idx >= 0 ? _events[idx].startSec : section.startSec;
+  }
+
   void jumpToSection(SongSection section) {
-    seekTo(section.startSec + 0.005, audition: !_state.isPlaying);
+    seekTo(
+      _firstEventStartForSection(section) + 0.005,
+      audition: !_state.isPlaying,
+    );
   }
 
   void loopSection(SongSection section) {
@@ -214,7 +243,7 @@ class LessonStudioViewModel extends ChangeNotifier {
       loopStartSec: section.startSec,
       loopEndSec: section.endSec,
     );
-    seekTo(section.startSec + 0.005, audition: false);
+    seekTo(_firstEventStartForSection(section) + 0.005, audition: false);
   }
 
   void setPlaybackRate(double rate) {
@@ -374,6 +403,10 @@ class LessonStudioViewModel extends ChangeNotifier {
       synthAudioEnabled: source.mode == PerformanceMode.interactiveStage,
     );
     if (isUsingExternalVideo) {
+      if (source.mode == PerformanceMode.directAudioStage &&
+          source.directAudioUrl != null) {
+        _videoBridge.mountDirectAudio(source.directAudioUrl!);
+      }
       _startClock();
     }
     notifyListeners();

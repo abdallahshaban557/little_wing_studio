@@ -14,7 +14,9 @@
   let ytStateCode = -1;
   let htmlVideo = null;
   let htmlVideoState = 'unstarted';
-  let activeMode = 'none';
+  let htmlAudio = null;
+  let htmlAudioState = 'unstarted';
+  let activeMode = 'none'; // 'youtube' | 'local' | 'audio' | 'none'
   let audioCtx = null;
 
   function ensureYouTubeApi(cb) {
@@ -50,8 +52,46 @@
     ytStateCode = -1;
   }
 
+  function destroyDirectAudio() {
+    if (htmlAudio) {
+      try {
+        htmlAudio.pause();
+        htmlAudio.src = '';
+      } catch (_) {}
+    }
+    htmlAudio = null;
+    htmlAudioState = 'unstarted';
+  }
+
+  function mountDirectAudio(audioUrl) {
+    activeMode = 'audio';
+    destroyYoutube();
+    htmlVideo = null;
+    htmlVideoState = 'unstarted';
+    destroyDirectAudio();
+    const a = new Audio();
+    a.crossOrigin = 'anonymous';
+    a.preload = 'auto';
+    a.src = audioUrl;
+    a.addEventListener('playing', function () {
+      htmlAudioState = 'playing';
+    });
+    a.addEventListener('pause', function () {
+      htmlAudioState = 'paused';
+    });
+    a.addEventListener('waiting', function () {
+      htmlAudioState = 'buffering';
+    });
+    a.addEventListener('ended', function () {
+      htmlAudioState = 'ended';
+    });
+    htmlAudio = a;
+    htmlAudioState = 'paused';
+  }
+
   function mountYouTube(containerId, videoId) {
     activeMode = 'youtube';
+    destroyDirectAudio();
     htmlVideo = null;
     htmlVideoState = 'unstarted';
     ensureYouTubeApi(function () {
@@ -101,6 +141,7 @@
   function mountLocalVideo(containerId, blobUrl) {
     activeMode = 'local';
     destroyYoutube();
+    destroyDirectAudio();
     const container = document.getElementById(containerId);
     if (!container) return;
     container.innerHTML = '';
@@ -147,6 +188,8 @@
       ytPlayer.playVideo();
     } else if (activeMode === 'local' && htmlVideo) {
       htmlVideo.play().catch(function () {});
+    } else if (activeMode === 'audio' && htmlAudio) {
+      htmlAudio.play().catch(function () {});
     }
   }
 
@@ -155,6 +198,8 @@
       ytPlayer.pauseVideo();
     } else if (activeMode === 'local' && htmlVideo) {
       htmlVideo.pause();
+    } else if (activeMode === 'audio' && htmlAudio) {
+      htmlAudio.pause();
     }
   }
 
@@ -163,6 +208,8 @@
       ytPlayer.seekTo(Math.max(0, seconds), true);
     } else if (activeMode === 'local' && htmlVideo) {
       htmlVideo.currentTime = Math.max(0, seconds);
+    } else if (activeMode === 'audio' && htmlAudio) {
+      htmlAudio.currentTime = Math.max(0, seconds);
     }
   }
 
@@ -171,6 +218,8 @@
       ytPlayer.setPlaybackRate(rate);
     } else if (activeMode === 'local' && htmlVideo) {
       htmlVideo.playbackRate = rate;
+    } else if (activeMode === 'audio' && htmlAudio) {
+      htmlAudio.playbackRate = rate;
     }
   }
 
@@ -184,6 +233,11 @@
         ? htmlVideo.currentTime
         : 0;
     }
+    if (activeMode === 'audio' && htmlAudio) {
+      return typeof htmlAudio.currentTime === 'number'
+        ? htmlAudio.currentTime
+        : 0;
+    }
     return -1;
   }
 
@@ -194,6 +248,10 @@
     }
     if (activeMode === 'local' && htmlVideo) {
       const d = htmlVideo.duration;
+      return typeof d === 'number' && !isNaN(d) && d > 0 ? d : -1;
+    }
+    if (activeMode === 'audio' && htmlAudio) {
+      const d = htmlAudio.duration;
       return typeof d === 'number' && !isNaN(d) && d > 0 ? d : -1;
     }
     return -1;
@@ -218,6 +276,11 @@
       if (htmlVideo.ended) return 'ended';
       if (htmlVideo.paused) return 'paused';
       return htmlVideoState === 'buffering' ? 'buffering' : 'playing';
+    }
+    if (activeMode === 'audio' && htmlAudio) {
+      if (htmlAudio.ended) return 'ended';
+      if (htmlAudio.paused) return 'paused';
+      return htmlAudioState === 'buffering' ? 'buffering' : 'playing';
     }
     return 'unstarted';
   }
@@ -416,6 +479,7 @@
   }
 
   window.LittleWingBridge = {
+    mountDirectAudio: mountDirectAudio,
     mountYouTube: mountYouTube,
     loadYouTubeVideo: loadYouTubeVideo,
     mountLocalVideo: mountLocalVideo,

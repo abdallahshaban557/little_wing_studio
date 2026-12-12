@@ -166,6 +166,7 @@ class InteractiveFretboard extends StatelessWidget {
                     painter: _StratFretboardPainter(
                       event: event,
                       upcomingEvent: state.showUpcomingGhost ? upcoming : null,
+                      recentTrail: viewModel.recentTrailEvents,
                       eventProgress: viewModel.activeEventProgress,
                       isPlaying: state.isPlaying,
                       highlightedNote: viewModel.highlightedNote,
@@ -252,6 +253,7 @@ class _StratFretboardPainter extends CustomPainter {
   _StratFretboardPainter({
     required this.event,
     required this.upcomingEvent,
+    required this.recentTrail,
     required this.eventProgress,
     required this.isPlaying,
     required this.highlightedNote,
@@ -263,6 +265,7 @@ class _StratFretboardPainter extends CustomPainter {
 
   final TabEvent event;
   final TabEvent? upcomingEvent;
+  final List<TabEvent> recentTrail;
   final double eventProgress;
   final bool isPlaying;
   final GuitarNote? highlightedNote;
@@ -456,6 +459,33 @@ class _StratFretboardPainter extends CustomPainter {
         final cx = _fretCenterX(neckRect, fretW, n.fret);
         final cy = neckRect.top + (n.stringNumber - 1) * stringSpacing;
         canvas.drawCircle(Offset(cx, cy), 9.5, upcomingPaint);
+      }
+    }
+
+    // 7b. Decaying Comet Trail of Recent Single Notes (shows rapid melodic motion)
+    for (var i = 0; i < recentTrail.length; i++) {
+      final trailAlpha = i == 0 ? 0.30 : 0.14;
+      final trailRadius = i == 0 ? 8.5 : 7.0;
+      for (final n in recentTrail[i].notes) {
+        final cx = _fretCenterX(neckRect, fretW, n.fret);
+        final cy = neckRect.top + (n.stringNumber - 1) * stringSpacing;
+        final color = StudioColors.techniqueColor(
+          n.technique,
+          isAccent: n.isAccent,
+        );
+        canvas.drawCircle(
+          Offset(cx, cy),
+          trailRadius,
+          Paint()..color = color.withValues(alpha: trailAlpha * 0.65),
+        );
+        canvas.drawCircle(
+          Offset(cx, cy),
+          trailRadius,
+          Paint()
+            ..color = color.withValues(alpha: trailAlpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
       }
     }
 
@@ -905,6 +935,7 @@ class _StratFretboardPainter extends CustomPainter {
         oldDelegate.isPlaying != isPlaying ||
         oldDelegate.highlightedNote != highlightedNote ||
         oldDelegate.upcomingEvent?.id != upcomingEvent?.id ||
+        oldDelegate.recentTrail.length != recentTrail.length ||
         oldDelegate.showScaleGhost != showScaleGhost ||
         oldDelegate.labelMode != labelMode ||
         oldDelegate.useConcertPitchLabels != useConcertPitchLabels;

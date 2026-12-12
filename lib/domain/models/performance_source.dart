@@ -4,7 +4,12 @@ library;
 
 import 'audio_warp_map.dart';
 
-enum PerformanceMode { youtubeLive, localVideo, interactiveStage }
+enum PerformanceMode {
+  directAudioStage,
+  youtubeLive,
+  localVideo,
+  interactiveStage,
+}
 
 class PerformanceSource {
   const PerformanceSource({
@@ -14,6 +19,7 @@ class PerformanceSource {
     required this.mode,
     required this.description,
     this.youtubeVideoId,
+    this.directAudioUrl,
     this.defaultSyncOffsetSec = 0.0,
     this.warpMap = AudioWarpMap.identity,
     this.localBlobUrl,
@@ -25,6 +31,7 @@ class PerformanceSource {
   final PerformanceMode mode;
   final String description;
   final String? youtubeVideoId;
+  final String? directAudioUrl;
   final double defaultSyncOffsetSec;
   final AudioWarpMap warpMap;
   final String? localBlobUrl;

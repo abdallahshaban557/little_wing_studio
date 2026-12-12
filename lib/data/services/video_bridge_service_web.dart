@@ -6,6 +6,9 @@ import 'package:web/web.dart' as web;
 
 import 'video_bridge_service.dart';
 
+@JS('LittleWingBridge.mountDirectAudio')
+external void _jsMountDirectAudio(JSString audioUrl);
+
 @JS('LittleWingBridge.mountYouTube')
 external void _jsMountYouTube(JSString containerId, JSString videoId);
 
@@ -38,12 +41,47 @@ external JSString _jsGetPlayerState();
 
 class _WebVideoBridgeService implements VideoBridgeService {
   final Set<String> _registeredViews = {};
+  web.HTMLAudioElement? _directAudio;
+  bool _directAudioActive = false;
+
+  void _disposeDirectAudio() {
+    final audio = _directAudio;
+    if (audio != null) {
+      try {
+        audio.pause();
+        audio.src = '';
+      } catch (_) {}
+    }
+    _directAudio = null;
+    _directAudioActive = false;
+  }
 
   @override
   bool get supportsEmbeddedVideo => true;
 
   @override
+  void mountDirectAudio(String audioUrl) {
+    try {
+      _jsPause();
+    } catch (_) {}
+    _disposeDirectAudio();
+    try {
+      final audio = web.document.createElement('audio') as web.HTMLAudioElement;
+      audio.crossOrigin = 'anonymous';
+      audio.preload = 'auto';
+      audio.src = audioUrl;
+      _directAudio = audio;
+      _directAudioActive = true;
+    } catch (_) {
+      try {
+        _jsMountDirectAudio(audioUrl.toJS);
+      } catch (_) {}
+    }
+  }
+
+  @override
   Widget buildYoutubeView({required String videoId}) {
+    _disposeDirectAudio();
     final viewType = 'lw-yt-$videoId';
     if (!_registeredViews.contains(viewType)) {
       _registeredViews.add(viewType);
@@ -67,6 +105,7 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   Widget buildLocalVideoView({required String blobUrl}) {
+    _disposeDirectAudio();
     final viewType = 'lw-local-${blobUrl.hashCode}';
     if (!_registeredViews.contains(viewType)) {
       _registeredViews.add(viewType);
@@ -102,6 +141,12 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   void play() {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        _directAudio!.play();
+      } catch (_) {}
+      return;
+    }
     try {
       _jsPlay();
     } catch (_) {}
@@ -109,6 +154,12 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   void pause() {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        _directAudio!.pause();
+      } catch (_) {}
+      return;
+    }
     try {
       _jsPause();
     } catch (_) {}
@@ -116,6 +167,12 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   void seekTo(double seconds) {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        _directAudio!.currentTime = seconds < 0 ? 0 : seconds;
+      } catch (_) {}
+      return;
+    }
     try {
       _jsSeekTo(seconds.toJS);
     } catch (_) {}
@@ -123,6 +180,12 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   void setPlaybackRate(double rate) {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        _directAudio!.playbackRate = rate;
+      } catch (_) {}
+      return;
+    }
     try {
       _jsSetPlaybackRate(rate.toJS);
     } catch (_) {}
@@ -130,6 +193,14 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   double? getCurrentTime() {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        final t = _directAudio!.currentTime;
+        return t.isNaN || t < 0 ? 0.0 : t;
+      } catch (_) {
+        return null;
+      }
+    }
     try {
       final value = _jsGetCurrentTime().toDartDouble;
       return value >= 0 ? value : null;
@@ -140,6 +211,14 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   double? getDuration() {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        final d = _directAudio!.duration;
+        return (!d.isNaN && !d.isInfinite && d > 0) ? d : null;
+      } catch (_) {
+        return null;
+      }
+    }
     try {
       final value = _jsGetDuration().toDartDouble;
       return value > 0 ? value : null;
@@ -150,6 +229,17 @@ class _WebVideoBridgeService implements VideoBridgeService {
 
   @override
   ExternalMediaState get mediaState {
+    if (_directAudioActive && _directAudio != null) {
+      try {
+        final a = _directAudio!;
+        if (a.ended) return ExternalMediaState.ended;
+        if (a.paused) return ExternalMediaState.paused;
+        if (a.readyState < 3) return ExternalMediaState.buffering;
+        return ExternalMediaState.playing;
+      } catch (_) {
+        return ExternalMediaState.unstarted;
+      }
+    }
     try {
       return switch (_jsGetPlayerState().toDart) {
         'playing' => ExternalMediaState.playing,

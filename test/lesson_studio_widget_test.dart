@@ -26,18 +26,18 @@ void main() {
       expect(find.byType(PitchIntonationRibbon), findsWidgets);
 
       // Initial atomic event 1 visible in overlay & inspector
-      expect(find.text('Percussive Muted Rake Setup'), findsWidgets);
+      expect(find.textContaining('Em • Str 2 Fr 0'), findsWidgets);
 
       // Step to next note via transport Next button
       await tester.tap(find.byIcon(Icons.skip_next_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('12th-Fret Glissando Slide Down (12\\)'), findsWidgets);
+      expect(find.textContaining('Em • Str 3 Fr 0'), findsWidgets);
 
-      // Switch to Chapters tab and verify all 6 chapters including Solo II Coda
-      await tester.tap(find.text('Chapters (6)'));
+      // Switch to Chapters tab and verify all 7 DSP-measured chapters including Finale & Coda
+      await tester.tap(find.text('Chapters (7)'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Intro I: Rake, Ghost Grooves & Triads'),
+        find.text('Intro I: Opening Rake, G6 & Chromatic Walk'),
         findsOneWidget,
       );
 
@@ -46,11 +46,11 @@ void main() {
         matching: find.byType(Scrollable),
       );
       await tester.scrollUntilVisible(
-        find.text("RAH '69 Solo II & Em9 Harp Coda"),
+        find.text("RAH '69 Finale & Em9 Harp Coda"),
         220,
         scrollable: chapterScrollable,
       );
-      expect(find.text("RAH '69 Solo II & Em9 Harp Coda"), findsOneWidget);
+      expect(find.text("RAH '69 Finale & Em9 Harp Coda"), findsOneWidget);
     },
   );
 }

@@ -27,7 +27,7 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
   final ScrollController _scrollController = ScrollController();
   int _lastScrolledIndex = -1;
 
-  static const double _columnWidth = 84.0;
+  static const double _columnWidth = 48.0;
   static const List<String> _ebStrings = ['eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
   static const List<String> _stdStrings = ['e', 'B', 'G', 'D', 'A', 'E'];
 
@@ -169,6 +169,9 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
                           final isActive = index == state.activeEventIndex;
                           final isNewMeasure =
                               prevEv == null || prevEv.measure != ev.measure;
+                          final showChordHeader =
+                              isNewMeasure ||
+                              prevEv.chordSymbol != ev.chordSymbol;
                           final isInLoop =
                               state.loopEnabled &&
                               state.loopStartSec != null &&
@@ -183,6 +186,7 @@ class _SyncedTabViewerState extends State<SyncedTabViewer> {
                             isActive: isActive,
                             activeProgress: isActive ? progress : 0.0,
                             isNewMeasure: isNewMeasure,
+                            showChordHeader: showChordHeader,
                             isInLoop: isInLoop,
                             onTap: () => widget.viewModel.seekToEvent(
                               index,
@@ -211,6 +215,7 @@ class _TabEventColumn extends StatelessWidget {
     required this.isActive,
     required this.activeProgress,
     required this.isNewMeasure,
+    required this.showChordHeader,
     required this.isInLoop,
     required this.onTap,
   });
@@ -221,6 +226,7 @@ class _TabEventColumn extends StatelessWidget {
   final bool isActive;
   final double activeProgress;
   final bool isNewMeasure;
+  final bool showChordHeader;
   final bool isInLoop;
   final VoidCallback onTap;
 
@@ -264,44 +270,59 @@ class _TabEventColumn extends StatelessWidget {
             ),
             child: Column(
               children: [
-                // Measure + Chord header
+                // Measure + Chord header (only shown on measure/chord change for clean single-note density)
                 Container(
                   height: 34,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 3,
+                    horizontal: 3,
+                    vertical: 2,
                   ),
                   alignment: Alignment.centerLeft,
-                  child: Row(
-                    children: [
-                      if (isNewMeasure)
-                        Text(
-                          'm.${event.measure} ',
-                          style: const TextStyle(
+                  child: showChordHeader
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (isNewMeasure)
+                              Text(
+                                'm.${event.measure}',
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: const TextStyle(
+                                  fontFamily: StudioTheme.monoFamily,
+                                  color: StudioColors.mutedSlate,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            Text(
+                              event.chordSymbol,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isActive
+                                    ? accent
+                                    : StudioColors.amberGold.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        )
+                      : isActive
+                      ? Text(
+                          '${event.startSec.toStringAsFixed(1)}s',
+                          maxLines: 1,
+                          style: TextStyle(
                             fontFamily: StudioTheme.monoFamily,
-                            color: StudioColors.mutedSlate,
-                            fontSize: 9,
+                            color: accent,
+                            fontSize: 8.5,
                             fontWeight: FontWeight.w700,
                           ),
-                        ),
-                      Expanded(
-                        child: Text(
-                          event.chordSymbol,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isActive
-                                ? accent
-                                : StudioColors.amberGold.withValues(
-                                    alpha: 0.85,
-                                  ),
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
 
                 // 6-String Tab Stave Lines
@@ -424,14 +445,14 @@ class _TabEventColumn extends StatelessWidget {
                   ),
                 ),
 
-                // Footer: Thumb-over marker or Beat indicator
+                // Footer: Thumb-over marker or concise time cue
                 SizedBox(
                   height: 20,
                   child: Center(
                     child: hasThumb
                         ? Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
+                              horizontal: 4,
                               vertical: 1,
                             ),
                             decoration: BoxDecoration(
@@ -441,7 +462,7 @@ class _TabEventColumn extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: const Text(
-                              'T-BASS',
+                              'T',
                               style: TextStyle(
                                 fontFamily: StudioTheme.monoFamily,
                                 color: StudioColors.overdriveCrimson,
@@ -451,13 +472,15 @@ class _TabEventColumn extends StatelessWidget {
                             ),
                           )
                         : Text(
-                            'b.${event.beat.toStringAsFixed(1)}',
+                            isNewMeasure || isActive
+                                ? '${event.startSec.toStringAsFixed(1)}s'
+                                : '·',
                             style: TextStyle(
                               fontFamily: StudioTheme.monoFamily,
                               color: isActive
                                   ? StudioColors.ivory
                                   : StudioColors.mutedSlate,
-                              fontSize: 9,
+                              fontSize: 8.5,
                             ),
                           ),
                   ),

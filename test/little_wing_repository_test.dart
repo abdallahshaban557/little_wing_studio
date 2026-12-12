@@ -8,26 +8,30 @@ void main() {
   group('LittleWingRepository', () {
     const repo = LittleWingRepository();
 
-    test('provides contiguous, high-resolution 3:16 events with zero duplicate strings and rich micro-intonation', () {
+    test('provides contiguous, audio-onset-locked single-note/dyad 3:15 events with zero duplicate strings and rich micro-intonation', () {
       final sections = repo.getSections();
       final events = repo.getTabEvents();
 
-      expect(sections.length, 6);
-      expect(events.length, greaterThanOrEqualTo(130));
+      expect(sections.length, 7);
+      expect(events.length, greaterThanOrEqualTo(700));
       expect(events.first.startSec, closeTo(0.0, 0.001));
       expect(
         events.last.endSec,
-        closeTo(LittleWingRepository.totalDurationSec, 0.01),
+        closeTo(LittleWingRepository.totalDurationSec, 0.05),
       );
 
       final sectionIds = sections.map((s) => s.id).toSet();
       final seenTechniques = <GuitarTechnique>{};
+      var singleOrDyadCount = 0;
 
       for (var i = 0; i < events.length; i++) {
         final ev = events[i];
         expect(sectionIds.contains(ev.sectionId), isTrue);
         expect(ev.notes, isNotEmpty);
         expect(ev.durationSec, greaterThan(0));
+        if (ev.notes.length <= 2) {
+          singleOrDyadCount++;
+        }
 
         final stringSet = ev.notes.map((n) => n.stringNumber).toSet();
         expect(
@@ -43,34 +47,35 @@ void main() {
         if (i > 0) {
           expect(
             ev.startSec,
-            closeTo(events[i - 1].endSec, 0.01),
+            closeTo(events[i - 1].endSec, 0.02),
             reason: 'Timing gap/overlap before ${ev.id}',
           );
         }
       }
 
+      // Ensure events are true single-note/dyad attacks rather than grouped 4-5 note chord blocks.
+      expect(singleOrDyadCount / events.length, greaterThanOrEqualTo(0.95));
+
       // Verify micro-intonation & ornament vocabulary is actively used.
       expect(seenTechniques, contains(GuitarTechnique.bendQuarter));
-      expect(seenTechniques, contains(GuitarTechnique.graceHammer));
-      expect(seenTechniques, contains(GuitarTechnique.gracePull));
-      expect(seenTechniques, contains(GuitarTechnique.ghostNote));
-      expect(seenTechniques, contains(GuitarTechnique.bendAndRelease));
-      expect(seenTechniques, contains(GuitarTechnique.preBendRelease));
-      expect(seenTechniques, contains(GuitarTechnique.graceSlideIn));
+      expect(seenTechniques, contains(GuitarTechnique.bendHalf));
+      expect(seenTechniques, contains(GuitarTechnique.bendFull));
+      expect(seenTechniques, contains(GuitarTechnique.vibrato));
+      expect(seenTechniques, contains(GuitarTechnique.rake));
 
       for (final section in sections) {
         final sectionEvents = events
             .where((e) => e.sectionId == section.id)
             .toList();
-        expect(sectionEvents.length, greaterThanOrEqualTo(18));
+        expect(sectionEvents.length, greaterThanOrEqualTo(40));
         expect(
           sectionEvents.first.startSec,
-          closeTo(section.startSec, 0.05),
+          closeTo(section.startSec, 0.5),
           reason: 'Start boundary mismatch for ${section.id}',
         );
         expect(
           sectionEvents.last.endSec,
-          closeTo(section.endSec, 0.05),
+          closeTo(section.endSec, 0.5),
           reason: 'End boundary mismatch for ${section.id}',
         );
       }

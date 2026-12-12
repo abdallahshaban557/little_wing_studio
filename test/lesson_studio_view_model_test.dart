@@ -15,9 +15,15 @@ class _FakeVideoBridge implements VideoBridgeService {
   double? fakeTime = 0.0;
   double seekedTo = 0;
   double rate = 1.0;
+  String? mountedAudioUrl;
 
   @override
   bool get supportsEmbeddedVideo => embedded;
+
+  @override
+  void mountDirectAudio(String audioUrl) {
+    mountedAudioUrl = audioUrl;
+  }
 
   @override
   Widget buildYoutubeView({required String videoId}) => const SizedBox.shrink();
@@ -139,14 +145,19 @@ void main() {
       );
       addTearDown(extVm.dispose);
 
-      // Jump to Verse 1 (scoreSec = 44.0) while video is at 47.2s, then pin anchor.
+      expect(
+        bridge.mountedAudioUrl,
+        LittleWingRepository.rah1969MasterAudioUrl,
+      );
+
+      // Jump to Verse 1 (scoreSec = 34.4) while video is at 36.2s, then pin anchor.
       extVm.jumpToSection(extVm.sections[2]);
-      bridge.fakeTime = 47.2;
+      bridge.fakeTime = 36.2;
       extVm.pinWarpAnchorAtVideoHead();
 
       expect(extVm.state.userAnchorCount, 1);
       expect(
-        extVm.state.warpMap.mediaToScore(47.2),
+        extVm.state.warpMap.mediaToScore(36.2),
         closeTo(extVm.activeEvent.startSec, 0.05),
       );
 

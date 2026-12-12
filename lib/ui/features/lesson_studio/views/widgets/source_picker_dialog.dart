@@ -113,9 +113,16 @@ class _SourcePickerDialogState extends State<SourcePickerDialog> {
                         child: Row(
                           children: [
                             Icon(
-                              src.mode == PerformanceMode.youtubeLive
-                                  ? Icons.play_circle_outline_rounded
-                                  : Icons.auto_awesome_rounded,
+                              switch (src.mode) {
+                                PerformanceMode.directAudioStage =>
+                                  Icons.audiotrack_rounded,
+                                PerformanceMode.youtubeLive =>
+                                  Icons.play_circle_outline_rounded,
+                                PerformanceMode.localVideo =>
+                                  Icons.movie_filter_rounded,
+                                PerformanceMode.interactiveStage =>
+                                  Icons.auto_awesome_rounded,
+                              },
                               color: selected
                                   ? StudioColors.amberGlow
                                   : StudioColors.parchment,

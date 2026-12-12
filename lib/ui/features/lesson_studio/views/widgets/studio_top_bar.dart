@@ -128,12 +128,14 @@ class StudioTopBar extends StatelessWidget {
               // Performance source switcher
               _ConsoleChipButton(
                 icon: switch (source.mode) {
+                  PerformanceMode.directAudioStage => Icons.audiotrack_rounded,
                   PerformanceMode.youtubeLive => Icons.ondemand_video_rounded,
                   PerformanceMode.localVideo => Icons.movie_filter_rounded,
                   PerformanceMode.interactiveStage =>
                     Icons.auto_awesome_rounded,
                 },
                 label: switch (source.mode) {
+                  PerformanceMode.directAudioStage => "RAH '69 Master Audio",
                   PerformanceMode.youtubeLive => 'Live Video Source',
                   PerformanceMode.localVideo => 'Local Video',
                   PerformanceMode.interactiveStage => 'Stage Synth Mode',

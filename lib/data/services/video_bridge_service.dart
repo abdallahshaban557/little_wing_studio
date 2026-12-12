@@ -12,6 +12,8 @@ enum ExternalMediaState { unstarted, playing, paused, buffering, ended }
 abstract class VideoBridgeService {
   bool get supportsEmbeddedVideo;
 
+  void mountDirectAudio(String audioUrl);
+
   Widget buildYoutubeView({required String videoId});
 
   Widget buildLocalVideoView({required String blobUrl});
